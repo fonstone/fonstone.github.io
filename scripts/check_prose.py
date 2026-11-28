@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""检查中文成稿的硬禁令与常见模型化形状。只报警，不自动改文。"""
+"""检查中文成稿的硬禁令、句层通顺度与常见模型化形状。只报警，不自动改文。"""
 
 from __future__ import annotations
 
@@ -208,6 +208,24 @@ CONJUNCTIONS = (
     "并且",
     "因此",
     "不仅",
+)
+
+# 句链检查用的逻辑承接词。避开 SOFT_MARKERS 里的洞察路标，避免同一处重复警告。
+LOGIC_MARKERS = (
+    "因为", "所以", "但是", "然而", "于是", "结果", "因此", "不过",
+    "相比之下", "例如", "比如", "也就是说", "接着", "随后", "然后",
+    "同时", "并且", "而且", "由于", "为了", "一旦", "只要", "只有",
+    "除非", "如果", "那么", "反过来", "进一步", "回到",
+)
+
+SYMPTOM_WORDS = (
+    "报错", "等待", "失败", "漂移", "抖动", "装不下", "跑不动", "卡在",
+    "延迟", "溢出", "超时", "不够", "慢",
+)
+
+CONSEQUENCE_WORDS = (
+    "只能", "得等", "多花", "上不去", "被拖", "停住", "卡住", "问题",
+    "瓶颈", "代价", "装不下", "拆到", "怎么办",
 )
 
 ROAD_SIGN_PATTERNS = (
@@ -498,6 +516,60 @@ def opener_counts(paragraphs: list[Paragraph]):
     return counts, examples
 
 
+def short_sentence_runs(paragraphs: list[Paragraph], limit: int = 12, minimum: int = 3):
+    """段内连续短句。短句连打可能是口语鼓点，也可能是句链断裂。"""
+
+    runs = []
+    for paragraph in paragraphs:
+        current = []
+        for match in re.finditer(r"[^。！？!?\n]+[。！？!?]", paragraph.text):
+            value = match.group()
+            length = han_count(value)
+            if 4 <= length <= limit:
+                current.append(value)
+                if len(current) >= minimum:
+                    runs.append((paragraph.position, current[:]))
+                    current = []
+            else:
+                current = []
+    return runs
+
+
+def logic_gap_paragraphs(paragraphs: list[Paragraph], ratio: float = 0.6, minimum: int = 3):
+    """短句占多数却没有逻辑承接词的段落。"""
+
+    results = []
+    for paragraph in paragraphs:
+        sentences = [
+            match.group()
+            for match in re.finditer(r"[^。！？!?\n]+[。！？!?]", paragraph.text)
+        ]
+        if len(sentences) < minimum:
+            continue
+        short = sum(1 for sentence in sentences if han_count(sentence) <= 12)
+        if short / len(sentences) < ratio:
+            continue
+        if any(marker in paragraph.text for marker in LOGIC_MARKERS):
+            continue
+        results.append((paragraph.position, len(sentences), short))
+    return results
+
+
+def opening_hook(paragraphs: list[Paragraph]):
+    """开场钩子三要素。脚本只做粗筛，结论交人工确认。"""
+
+    if not paragraphs:
+        return None
+    first = paragraphs[0]
+    head = first.text[:180]
+    missing = []
+    if not re.search(r"\d", head) and not any(word in head for word in SYMPTOM_WORDS):
+        missing.append("可感数字或症状")
+    if not any(word in head for word in CONSEQUENCE_WORDS):
+        missing.append("后果或待解问题")
+    return (first.position, missing) if missing else None
+
+
 def read_text(path: str) -> str:
     if path == "-":
         return sys.stdin.read()
@@ -644,7 +716,7 @@ def main() -> int:
         )
         warnings.append(
             f"连词密度偏高，每千字 {len(conjunction_hits) * 1000 // total_han} 个。{samples}。"
-            "中文小句靠语序和事理相接，删掉一半试试。"
+            "只删冗余连词，因果、转折、递进、例证四类要保留。"
         )
 
     highlights = bracket_highlights(prose)
@@ -762,6 +834,36 @@ def main() -> int:
             "检查是否在排队喊结论。"
         )
 
+    short_runs = short_sentence_runs(paragraphs)
+    if short_runs:
+        details = "；".join(
+            f"第 {line_number(text, position)} 行“{excerpt(' '.join(sentences), 44)}”"
+            for position, sentences in short_runs[:3]
+        )
+        warnings.append(
+            f"段内连续短句 {len(short_runs)} 处。{details}。"
+            "短句只用于转折和结论，解释句合并成主句加补句。"
+        )
+
+    gaps = logic_gap_paragraphs(paragraphs)
+    if gaps:
+        details = "；".join(
+            f"第 {line_number(text, position)} 行附近（{total} 句中 {short} 句不超过 12 字）"
+            for position, total, short in gaps[:3]
+        )
+        warnings.append(
+            f"有 {len(gaps)} 段短句密集但缺逻辑承接词。{details}。"
+            "补出因果、转折、递进或例证关系，不要靠语序硬接。"
+        )
+
+    hook = opening_hook(paragraphs)
+    if hook:
+        position, missing = hook
+        warnings.append(
+            f"开场钩子第 {line_number(text, position)} 行附近疑似缺 {'、'.join(missing)}，"
+            "人工确认是否齐了角色、数字或症状、后果三要素。"
+        )
+
     counts, opener_examples = opener_counts(paragraphs)
     repeated = [(opener, count) for opener, count in counts.items() if count >= 4]
     if repeated:
@@ -790,7 +892,8 @@ def main() -> int:
         f"长前置成分 {len(left_branches)}，重定语句 {len(dense_de)}，"
         f"占位标记 {len(placeholder_matches)}，过度声称 {len(overclaim_matches)}，"
         f"状态混写段落 {len(state_mixes)}，泛化痛点 {len(generic_pain_matches)}，"
-        f"水平分层标签 {len(layer_label_matches)}"
+        f"水平分层标签 {len(layer_label_matches)}，"
+        f"段内短句连打 {len(short_runs)}，句链缺口 {len(gaps)}"
     )
 
     if failures:

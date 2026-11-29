@@ -169,6 +169,11 @@ function extractReferences(markdown) {
       inSection = false;
       continue;
     }
+    // 参考资料区里的 ### 是分组标题，不是区域结束。跳过标题，保留分组。
+    if (/^#{3,}\s+/.test(line.trim())) {
+      flush();
+      continue;
+    }
     if (/^\s*(?:[-*]|\d+\.)\s+/.test(line)) {
       flush();
       buffer = [line.replace(/^\s*(?:[-*]|\d+\.)\s+/, "").trim()];

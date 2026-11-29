@@ -1123,7 +1123,7 @@ export const PAPER_ENTRIES: PaperEntry[] = [
   },
   {
     id: "ai/ai-sandbox-engineering-account#2",
-    title: "CANN DeepSeek-V4 推理优化实践，站点内 [CANN 拆解](/knowledge/ai/cann-deepseek-v4-inference-optimization)按这份 recipe 逐项算过账",
+    title: "CANN DeepSeek-V4 推理优化实践，站点内 [CANN 拆解](/knowledge/ai/cann-deepseek-v4-inference-optimization)按这份 recipe 逐项核对过",
     url: "https://github.com/hicann/cann-recipes-infer",
     extraUrls: [],
     topic: "开源工程",
@@ -1183,7 +1183,7 @@ export const PAPER_ENTRIES: PaperEntry[] = [
   },
   {
     id: "ai/ai-sandbox-engineering-account#7",
-    title: "ARLON，AR 粗粒度 token 加 DiT 细化，30 步降到 5 到 10 步。 强化学习",
+    title: "ARLON，AR 粗粒度 token 加 DiT 细化，30 步降到 5 到 10 步",
     url: "https://arxiv.org/abs/2410.20502",
     extraUrls: [],
     topic: "论文与预印本",
@@ -1255,7 +1255,7 @@ export const PAPER_ENTRIES: PaperEntry[] = [
   },
   {
     id: "ai/ai-sandbox-engineering-account#13",
-    title: "ImageReward，视觉语言奖励模型的代表。 解码与系统层",
+    title: "ImageReward，视觉语言奖励模型的代表",
     url: "https://arxiv.org/abs/2304.05977",
     extraUrls: [],
     topic: "论文与预印本",
@@ -1387,10 +1387,10 @@ export const PAPER_ENTRIES: PaperEntry[] = [
   },
   {
     id: "ai/ai-sandbox-engineering-account#24",
-    title: "站点内 [嵌入式 AI 部署的工程账](/knowledge/ai/edge-ai-deployment-challenges)，带宽与解码占比的量级出处。 芯片层",
-    url: "",
+    title: "NVIDIA H100 规格，H100 SXM 的 80GB HBM3 与 3.35TB/s 带宽，正文的 22ms 下界按这个数估",
+    url: "https://www.nvidia.com/en-us/data-center/h100/",
     extraUrls: [],
-    topic: "其他资料",
+    topic: "官方文档",
     year: null,
     articleKey: "ai/ai-sandbox-engineering-account",
     articleTitle: "AI 算法沙盘怎么读，三层十一格的原理与代价",
@@ -1399,6 +1399,18 @@ export const PAPER_ENTRIES: PaperEntry[] = [
   },
   {
     id: "ai/ai-sandbox-engineering-account#25",
+    title: "Llama 3 70B 配置，80 层、8 个 KV 头、headdim 128，正文的 320KB 按这份配置估",
+    url: "https://huggingface.co/unsloth/Llama-3.3-70B-Instruct/raw/main/config.json",
+    extraUrls: [],
+    topic: "开源工程",
+    year: null,
+    articleKey: "ai/ai-sandbox-engineering-account",
+    articleTitle: "AI 算法沙盘怎么读，三层十一格的原理与代价",
+    articleHref: "/knowledge/ai/ai-sandbox-engineering-account",
+    category: "AI",
+  },
+  {
+    id: "ai/ai-sandbox-engineering-account#26",
     title: "Unleashing Low-Bit Inference on Ascend NPUs，HiF4 结构、W4A4 与 KV cache 精度数字",
     url: "https://arxiv.org/abs/2602.12635",
     extraUrls: [],
@@ -1410,7 +1422,7 @@ export const PAPER_ENTRIES: PaperEntry[] = [
     category: "AI",
   },
   {
-    id: "ai/ai-sandbox-engineering-account#26",
+    id: "ai/ai-sandbox-engineering-account#27",
     title: "HiFA4，C4V16-Aux 的 QK/PV 4bit 与 Softmax FP16",
     url: "https://arxiv.org/abs/2607.04302",
     extraUrls: [],
@@ -1422,7 +1434,7 @@ export const PAPER_ENTRIES: PaperEntry[] = [
     category: "AI",
   },
   {
-    id: "ai/ai-sandbox-engineering-account#27",
+    id: "ai/ai-sandbox-engineering-account#28",
     title: "SmoothQuant 与 LLM.int8()，激活离群值的两种处理",
     url: "https://arxiv.org/abs/2211.10438",
     extraUrls: ["https://arxiv.org/abs/2208.07339"],
@@ -1434,7 +1446,7 @@ export const PAPER_ENTRIES: PaperEntry[] = [
     category: "AI",
   },
   {
-    id: "ai/ai-sandbox-engineering-account#28",
+    id: "ai/ai-sandbox-engineering-account#29",
     title: "NVIDIA 关于 Ampere 结构化稀疏 与 NVFP4 的技术博客",
     url: "https://developer.nvidia.com/blog/accelerating-inference-with-sparsity-using-ampere-and-tensorrt/",
     extraUrls: ["https://developer.nvidia.com/blog/introducing-nvfp4-for-efficient-and-accurate-low-precision-inference/"],
@@ -1446,7 +1458,7 @@ export const PAPER_ENTRIES: PaperEntry[] = [
     category: "AI",
   },
   {
-    id: "ai/ai-sandbox-engineering-account#29",
+    id: "ai/ai-sandbox-engineering-account#30",
     title: "hipSPARSELt 结构化稀疏存储格式，4 比 2 的命名与 50% 比例",
     url: "https://rocm.docs.amd.com/projects/hipSPARSELt/en/docs-10.2.0/conceptual/storage-format.html",
     extraUrls: [],
@@ -1458,7 +1470,7 @@ export const PAPER_ENTRIES: PaperEntry[] = [
     category: "AI",
   },
   {
-    id: "ai/ai-sandbox-engineering-account#30",
+    id: "ai/ai-sandbox-engineering-account#31",
     title: "Hitting the Memory Wall，Wulf 与 McKee 1995，内存墙的出处",
     url: "https://doi.org/10.1145/216080.216115",
     extraUrls: [],
@@ -1470,7 +1482,7 @@ export const PAPER_ENTRIES: PaperEntry[] = [
     category: "AI",
   },
   {
-    id: "ai/ai-sandbox-engineering-account#31",
+    id: "ai/ai-sandbox-engineering-account#32",
     title: "ISAAC 存内计算原型，ISCA 2016，ReRAM 模拟阵列的出处",
     url: "https://doi.org/10.1109/ISCA.2016.12",
     extraUrls: [],
@@ -1482,7 +1494,7 @@ export const PAPER_ENTRIES: PaperEntry[] = [
     category: "AI",
   },
   {
-    id: "ai/ai-sandbox-engineering-account#32",
+    id: "ai/ai-sandbox-engineering-account#33",
     title: "站点内 [AI 算法技术沙盘全景](/knowledge/ai/ai-algorithm-technology-sandbox)，三层四场景的论文地图",
     url: "",
     extraUrls: [],

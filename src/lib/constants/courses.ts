@@ -83,18 +83,23 @@ export const COURSE_HUBS: HubMeta[] = [
 export const COURSES: CourseMeta[] = [
   {
     slug: "ai-infra",
-    title: "AI Infra 互动教程",
+    title: "AI Infra：从算账到 vLLM 调优",
     shortTitle: "AI Infra",
     description:
-      "从 GPU 芯片到 AI Agent，从集合通信到分布式训练与推理优化，系统拆解大模型基础设施的全栈知识：硬件架构、网络互联、并行策略、推理加速与 Agent 应用。",
+      "从一次生成、一步训练、一条请求的容量与时间下界出发，推导 GPU、超节点、网络、推理与训练系统的设计，最后在 vLLM 上完成部署与调优。",
     hub: "ai",
     track: "edge-ai",
     level: "进阶",
-    prerequisites: ["了解基本的神经网络训练流程", "会用 Linux 命令行", "知道 TCP/IP 与进程/线程的基本概念"],
+    prerequisites: [
+      "会写 Python，能读懂并修改 30 行左右的脚本",
+      "了解矩阵乘法、浮点数与单位换算",
+      "用过 Linux 命令行",
+      "调用过至少一种大模型 API",
+    ],
     outcomes: [
-      "能读懂一张 AI 集群拓扑图并指出带宽瓶颈",
-      "能解释 DP / TP / PP / ZeRO 各自省下的是什么",
-      "能说清一次推理请求在显存、带宽与算力之间怎么排队",
+      "能根据模型配置和加速卡规格，算出权重、KV Cache 与训练状态的显存占用，判断单卡或多卡能否放下",
+      "能算出一步训练、一次 prefill、一次 decode 的时间下界，指出瓶颈在算力、带宽还是依赖等待",
+      "能在 vLLM 上部署 Qwen3-8B，用压测数据解释并调整 max-model-len、gpu-memory-utilization、max-num-seqs 等参数",
     ],
     relatedArticles: [
       "ai/ai-infra-fullstack-architecture-2026",

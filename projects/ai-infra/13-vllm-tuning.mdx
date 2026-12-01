@@ -1,0 +1,243 @@
+---
+title: "vLLM 部署与调优"
+description: "把前十二章的账算回 vLLM 0.34.0 的参数。跑通基线、读启动日志、做单变量压测，交一份六表调优报告。"
+date: "2026-12-01"
+order: 13
+tags: ["vLLM", "推理部署", "压测", "KV Cache", "调优", "GPU"]
+est_time: "120 分钟"
+---
+
+## 1 每个参数背后都有一笔账
+
+前面十二章算了很多账，权重占多少、KV 占多少、prefill 和 decode 谁受带宽限制、batch 大了吞吐和延迟怎么变。这一章把这些账落到 vLLM 的参数上。
+
+`--max-model-len` 对应 KV 容量，`--max-num-seqs` 对应并发和权重摊薄，`--max-num-batched-tokens` 对应 prefill 分块和 decode 干扰，`--tensor-parallel-size` 对应权重切分和卡间通信。`--gpu-memory-utilization` 在 0.34 里的语义和书里的 0.23 不一样，要单独讲。
+
+**调参不是试运气，是先算下界、再看日志、最后用压测验证。** 这一章的目标不是给你一组「最佳参数」，是给你一套能复现的调优方法。
+
+## 2 先看清 0.34 和 0.23 的差别
+
+书里的实测来自 vLLM 0.23，这一章钉住 0.34.0。两个版本在显存参数上已经变了。
+
+0.34 在 CUDA 和 ROCm 上默认启用 extensible KV cache。`gpu_memory_utilization` 不设时按 1.0 从实测空闲内存 sizing；显式设 0.80 到 0.95，会把内存从 KV cache 里拿走，官方建议多数情况不要设。需要精确控制 KV 容量时，用 `--kv-cache-memory-bytes`，它优先于 `gpu_memory_utilization`。
+
+第 2 章的「权重、KV、工作区三分」仍然是估算模型，但它不再是 `gpu_memory_utilization` 的字面含义。**0.34 的参数是「给整个实例留多少显存」，不是「按比例切三份」。**
+
+| 版本 | 默认行为 | 调低显存参数的影响 |
+| --- | --- | --- |
+| 0.23 | 按比例预留 | KV 按比例减少 |
+| 0.34 | extensible KV cache，按实测空闲内存 sizing | 从 KV cache 扣内存，可能打警告 |
+
+这张表要记住，跨版本比较数字时，先对齐版本和参数语义，再比吞吐。
+
+## 3 装好并跑通基线
+
+环境要求 Linux、NVIDIA GPU、显存 24 GB 以上、Python 3.11 到 3.14。
+
+```bash
+uv venv --python 3.12 --seed
+source .venv/bin/activate
+uv pip install vllm==0.34.0 --torch-backend=auto
+vllm download-kernels
+```
+
+`vllm download-kernels` 预下载编译好的 kernel，避免启动时现场编译。第一次启动会下载模型权重，时间取决于网络。
+
+基线先不设 `gpu_memory_utilization`，让 extensible KV cache 自己 sizing。
+
+```bash
+vllm serve Qwen/Qwen3-8B --max-model-len 8192 --port 8000
+```
+
+启动日志里要记三项，模型加载时间、KV 容量、最大并发；KV 块数是容量和每块 token 数的中间量。不同版本的日志格式可能不同，用 `grep` 找 `KV cache`、`GPU blocks`、`max concurrency` 这些关键词。
+
+```text
+示例，字段名以实际日志为准：
+Loading model weights took 12.4 s
+GPU KV cache size: 34,406 tokens
+Maximum concurrency for 8,192 tokens per request: 4.2x
+```
+
+这三行对应三笔账。加载时间是权重从存储到显存的时间；KV 容量是可用块数乘每块 token 数；最大并发是 KV 容量除以每请求 token 数。**日志是手算的校验，不是装饰。**
+
+```bash
+curl http://localhost:8000/v1/models
+```
+
+返回模型名和最大上下文，说明服务已经起来。
+
+## 4 请求在 vLLM 里怎么走
+
+vLLM 的请求路径可以分成入口、调度器、执行器和输出处理。
+
+<MermaidDiagram chart={`sequenceDiagram
+    participant C as 客户端
+    participant API as API 服务
+    participant S as 调度器
+    participant E as 执行器
+    participant G as GPU
+    C->>API: chat/completions
+    API->>S: 加入等待队列
+    S->>S: 组 batch、分配 KV 块
+    S->>E: 提交本轮 token
+    E->>G: prefill 或 decode
+    G-->>E: logits
+    E-->>API: 采样结果
+    API-->>C: 流式返回
+`} />
+
+这张图要分清两件事。调度器决定这一轮哪些请求进 batch、分配多少 KV 块；执行器把这一轮的 token 提交给 GPU。prefill 和 decode 可以混在同一轮，`max-num-batched-tokens` 控制这一轮最多处理多少 token。
+
+## 5 参数到账本的映射
+
+| 参数 | 对应的账 | 主要影响 | 怎么测 |
+| --- | --- | --- | --- |
+| `--max-model-len` | KV 容量 | 能放多长上下文 | 4K/8K/16K，看启动日志和 OOM |
+| `--max-num-seqs` | 并发与权重摊薄 | 吞吐、TTFT、ITL | 24 GB 用 2/4/8；更大显存用 32/128/256 |
+| `--max-num-batched-tokens` | prefill 分块 | 长输入的 ITL 抖动 | 2K/8K |
+| `--enable-prefix-caching` | 公共前缀复用 | TTFT、KV 命中率 | 开/关 |
+| `--tensor-parallel-size` | 权重切分与卡间通信 | 单卡放不下时用 | 1/2/4，需多卡 |
+| `--gpu-memory-utilization` | 实例显存上限 | KV 容量、是否警告 | 不设 vs 0.90 |
+| `--kv-cache-memory-bytes` | 精确 KV 容量 | 容量上限 | 需要精确控制时 |
+
+这张表是整章的索引。每改一个参数，都要能说出它改变了哪一笔账，不要同时改两个。
+
+## 6 手算一遍容量
+
+以 24 GB 卡、Qwen3-8B BF16 为例。权重 16.38 GB，工作区按 2 GiB（2.15 GB）预留，KV 每 token 144 KiB。这里按厂商标称的十进制 GB 算；如果按 24 GiB 算，结果会多一条，报告里要写清用的是哪种口径。
+
+```text
+可用容量 = 24 - 16.38 - 2.15 = 5.47 GB
+8K 每请求 KV = 144 KiB × 8192 = 1.125 GiB ≈ 1.208 GB
+可驻留请求 = floor(5.47 ÷ 1.208) = 4
+```
+
+4K 的 KV 约 0.604 GB，能放 9 条；16K 约 2.416 GB，能放 2 条。这些数和第 2 章的表一致。
+
+如果设 `--gpu-memory-utilization 0.90`，实例预算变成 21.6 GB。权重 16.38 GB 加工作区 2.15 GB，剩 3.07 GB 给 KV，8K 只能放 2 条。**同一个模型、同一张卡，改一个参数，并发从 4 条降到 2 条。**
+
+启动日志会给出实际的 KV 块数和容量，和手算对比。如果差很多，先查是不是设了显存参数、是不是有别的进程占卡、是不是 `max-model-len` 和模型配置不一致。
+
+## 7 压测：一次只改一个变量
+
+压测规范：先预热 10 条请求，再跑 3 次，取中位数；每次只改一个参数；输入输出长度用固定随机种子；报告 p50 和 p99，不只写平均值。
+
+```bash
+vllm bench serve \
+  --backend openai \
+  --base-url http://localhost:8000 \
+  --model Qwen/Qwen3-8B \
+  --dataset-name random \
+  --random-input-len 2048 \
+  --random-output-len 256 \
+  --num-prompts 100 \
+  --num-warmups 10 \
+  --seed 42
+```
+
+这条命令跑 100 条随机请求，输入 2048、输出 256。输出里会有请求吞吐、输出 token 吞吐、TTFT、TPOT、ITL 的分位数。不同版本的字段名可能不同，先跑 `vllm bench serve --help` 核对。
+
+报告里至少记录这些字段，缺一项就说明压测不完整。
+
+| 字段 | 说明 |
+| --- | --- |
+| Request throughput | 每秒完成的请求数 |
+| Output token throughput | 每秒输出的 token 数 |
+| TTFT p50 / p99 | 首 token 时间的中位数和尾延迟 |
+| TPOT p50 / p99 | 每输出 token 时间 |
+| ITL p50 / p99 | 相邻 token 间隔 |
+| GPU KV usage | KV 块使用率 |
+| Prefix cache hit rate | 前缀命中率 |
+
+p99 比 p50 更能反映用户体验。平均 TTFT 100 ms，p99 可能 2 秒；只看平均值，会漏掉最慢的那批请求。**报告里同时写 p50 和 p99，不要只写平均。**
+
+压测像体检。先量基线，再一项一项改，改完复测；不要一次改五个参数，否则不知道是谁起作用。这个类比只负责建立直觉，具体判断仍然要回到账本。
+
+## 8 读指标：先看瓶颈在哪
+
+vLLM 的 `/metrics` 暴露 Prometheus 指标。常用的有 `vllm:gpu_cache_usage_perc`、`vllm:prefix_cache_hits`、`vllm:prefix_cache_queries`、`vllm:time_to_first_token_seconds`、`vllm:inter_token_latency_seconds`、`vllm:num_requests_running`、`vllm:num_requests_waiting`。
+
+| 指标 | 说明 | 判断 |
+| --- | --- | --- |
+| `gpu_cache_usage_perc` | KV 块使用率 | 接近 1 说明 KV 快满 |
+| `num_requests_waiting` | 等待队列长度 | 持续大于 0 说明容量不够 |
+| `prefix_cache_hits / queries` | 前缀命中率 | 高说明公共前缀多 |
+| `time_to_first_token_seconds` | TTFT | 看排队还是 prefill |
+| `inter_token_latency_seconds` | ITL | 看 decode 是否被 prefill 打断 |
+
+先看 `num_requests_waiting`。它持续大于 0，说明请求进不来，瓶颈在容量或调度；它接近 0 但 TTFT 高，说明 prefill 慢；它接近 0、TTFT 正常但 ITL 高，说明 decode 被干扰或带宽不够。**先定位瓶颈，再调参数。**
+
+## 9 调优决策
+
+<MermaidDiagram chart={`flowchart TB
+    A["基线压测"] --> B{"等待队列 > 0？"}
+    B -->|是| C["加 KV 容量或减 max-model-len"]
+    B -->|否| D{"TTFT 高？"}
+    D -->|是| E["查 prefill、前缀缓存、max-num-batched-tokens"]
+    D -->|否| F{"ITL 高？"}
+    F -->|是| G["查 decode 干扰、TP 通信、KV 带宽"]
+    F -->|否| H["看吞吐和成本"]
+`} />
+
+这张图是一把排查顺序。先看队列，再看 TTFT，再看 ITL，最后看吞吐和成本。不要一上来就调 `max-num-seqs`，它可能让队列更长。
+
+## 10 两条路径：有卡和没卡
+
+路径 A 有 24 GB 以上显卡，跑基线加单变量对照；有 2 张以上显卡才做 TP 大于 1。路径 B 没有显卡，用书里 vLLM 0.23 + RTX PRO 6000 的记录做桌面分析，按第 2、8 章的公式复算下界，实测列标「未测」或「书上实测」。
+
+两条路径都交六张表，缺一张不算完成。
+
+| 表 | 列 | 用途 |
+| --- | --- | --- |
+| 基线 | GPU、驱动、CUDA、vLLM、模型、精度、上下文上限 | 固定比较条件 |
+| 启动 | 模型加载秒数、KV 块数、KV 容量、最大并发、是否出现显存警告 | 解释显存 sizing |
+| 压测 | 配置、输入长度、输出长度、请求速率、TTFT p50/p99、TPOT p50/p99、吞吐、KV 使用率、前缀命中率 | 同口径对比 |
+| 下界 | 权重读取、KV 读取、计算量、理论时间、实测时间、差距 | 判断瓶颈 |
+| 参数 | 参数、改动前后、影响的账、观察到的变化 | 解释为什么 |
+| 复现 | 完整命令、环境变量、随机种子、预热与重复次数 | 让别人能复跑 |
+
+路径 B 的「下界」表仍然要有，只是「实测」列填「未测」或「书上实测」，并写清为什么不能直接对比。**不把预期写成实测，是这份报告最重要的规矩。**
+
+结论要写成可检查的句子，不要写「效果不错」。例如：
+
+```text
+max-num-seqs 从 2 提到 4，输出吞吐从 A 涨到 B，
+TTFT p99 从 C 涨到 D，GPU KV usage 从 E 涨到 F。
+瓶颈在 KV 容量，不在算力，因为等待队列在 4 时持续大于 0。
+```
+
+每句话都要有表或日志支撑。没有数据支撑的判断，删掉。
+
+## 11 常见坑
+
+第一，版本没对齐。书里的 0.23 数字不能直接和 0.34 比，参数语义也变了。第二，设了 `gpu_memory_utilization` 却没看警告，KV 容量被扣了还不知道。第三，TP 大于 KV 头数，KV 复制，容量账翻倍。第四，`max-model-len` 设得比模型配置还大，启动直接失败。第五，压测时开着逐步日志，主机开销把 TPOT 拉高。第六，只跑一次就下结论，噪声比参数影响还大。
+
+TP 大于 KV 头数的坑值得单独说。Qwen3-8B 有 8 个 KV 头，TP8 刚好每个头一份；TP16 超过头数，8 个头要复制到 16 张卡，每卡仍是一份头的 KV，但集群总占用翻倍。**加卡不一定加容量，超过 KV 头数以后，复制会吃掉集群容量。**
+
+还有一个常见的误判，把 `--max-num-seqs` 当成「越大越好」。它提高并发上限，也提高 TTFT 和 KV 压力；最佳值是一个区间，不是最大值。先看等待队列和 KV 使用率，再决定加不加。
+
+## 12 练习
+
+**练习 1（核心）** 24 GB 卡、Qwen3-8B BF16、权重 16.38 GB、工作区 2.15 GB、KV 144 KiB/token。算 4K、8K、16K 下能放几条请求。设 `gpu_memory_utilization=0.90` 后，8K 能放几条。
+
+验收标准：9/4/2 条，0.90 后 8K 约 2 条，写出每步代入。
+
+**练习 2（核心）** 跑通基线，交启动日志的模型加载时间、KV 块数、KV 容量、最大并发。再跑一组 `max-num-seqs 2`、`4`、`8`，交 TTFT p50/p99、TPOT p50/p99、吞吐、KV 使用率。24 GB 卡上 32 和 128 都超过 KV 上限，观察不到差异，所以用 2/4/8。没有显卡的读者用书里 vLLM 0.23 的记录做同样的表，实测列填「书上实测」或「未测」。
+
+验收标准：两张表，字段齐全，注明 vLLM 版本、模型、卡型、随机种子；路径 B 注明哪些列未测。
+
+**练习 3（延伸）** 用第 2 章的 KV 公式和第 8 章的 `d(b,L)=D_w/b+Lk`，解释你观察到的 TTFT 和吞吐变化。哪个参数改变了容量，哪个改变了每 token 读取，哪个改变了调度。没有显卡的读者用书里记录做桌面分析，写清预期和实测的差别。
+
+验收标准：一段 300 字以内的解释，每个结论引用一张表、一条日志或一条公式代入。
+
+## 13 小结
+
+vLLM 的每个参数都对应一笔账。`max-model-len` 管 KV 容量，`max-num-seqs` 管并发和权重摊薄，`max-num-batched-tokens` 管 prefill 分块，`tensor-parallel-size` 管权重切分，`gpu-memory-utilization` 在 0.34 里是实例显存上限，不是三分开关。调优的顺序是先定位瓶颈，再一次改一个变量，最后用压测验证。
+
+到这里，课程的主线走完了。从一次生成的容量、算力、带宽，到芯片、算子、超节点、网络，再到推理、训练、调度和端边云，最后回到 vLLM 的参数。希望你再面对一个新模型、一张新卡或一个新的部署要求时，能先画出执行过程，算出几个关键数字，指出最需要验证的假设，再用测量修正自己的选择。
+
+## 来源
+
+- vLLM 0.34.0 官方文档，安装与快速开始 https://docs.vllm.ai/en/latest/getting_started/quickstart.html；引擎参数 https://docs.vllm.ai/en/latest/configuration/engine_args.html；压测 CLI https://docs.vllm.ai/en/stable/cli/bench/serve/；前缀缓存 https://docs.vllm.ai/en/latest/features/automatic_prefix_caching.html
+- 《深入理解 AI Infra：量化分析与系统设计》，李博杰著，v1.0，2026-11-27，第 8、9 章的容量与调度公式，书内 p317-399。Apache-2.0。
+- 书稿仓库，https://github.com/bojieli/ai-infra-book。

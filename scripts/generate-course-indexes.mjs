@@ -85,9 +85,15 @@ for (const file of walk(path.join(ROOT, "content"))) {
 const INTRO = {
   "ai-infra": {
     intro:
-      "这门课按「硬件 → 网络 → 并行 → 推理 → 应用」自下而上排。前四章先把 GPU 互联和集合通信的带宽账算清楚，中间的并行策略与 ZeRO 才不会变成背名词。第 10 章之后的推理优化和 Agent 应用，都建立在前面对显存、带宽、算力三者排队关系的理解上。",
+      "这门课从一次生成、一步训练、一条请求的容量与时间下界出发，先建立算账方法，再沿芯片、算子、超节点、网络、推理、训练、调度、端边云逐层推导设计，最后在 vLLM 上把账算回参数。前 3 章是底座，4-7 章讲资源，8-12 章讲系统，13 章是实战。",
     howto:
-      "建议按序读，不要跳到第 12 章的 Agent 应用。每章结尾的带宽与时延数字值得单独抄一遍，后面讲并行切分时会反复用到。想先看全景，读知识空间里的《AI Infra 全栈架构（2026）深度解析》。",
+      "建议按序读，第 1-3 章不要跳，后面的公式都从这里来。每章先自己做一遍算例，再看解答；有 GPU 的读者从第 13 章反向选读，没有 GPU 也能用标准库脚本复算全部数字。",
+    date: "2026-12-01",
+    source:
+      "本课程基于《深入理解 AI Infra：量化分析与系统设计》（李博杰著，v1.0，2026-11-27，Apache-2.0，https://github.com/bojieli/ai-infra-book）改写。书中的数字、算例与图表版权归原作者，引用处标章节与页码；本站重绘的图、新增文字和脚本按站点许可发布。",
+    updates: [
+      "2026-12-01 按《深入理解 AI Infra》重构为 13 章，新增算例、Mermaid 图和 vLLM 0.34 实战",
+    ],
   },
   "autosar-functional-safety": {
     intro:
@@ -184,7 +190,7 @@ for (const [slug, config] of Object.entries(INTRO)) {
     "---",
     `title: "课程总纲：${quote(meta.title)}"`,
     `description: "《${quote(meta.title)}》${chapters.length} 章的路线图、前置要求与配套阅读索引。"`,
-    `date: "${TODAY}"`,
+    `date: "${config.date || TODAY}"`,
     "order: 0",
     `tags: ["课程总纲", "${quote(meta.shortTitle)}"]`,
     'est_time: "10 分钟"',
@@ -228,6 +234,16 @@ for (const [slug, config] of Object.entries(INTRO)) {
   }
 
   lines.push("## 怎么读", "", config.howto, "");
+  if (config.source) {
+    lines.push("## 来源与许可", "", config.source, "");
+  }
+  if (Array.isArray(config.updates) && config.updates.length > 0) {
+    lines.push("## 更新记录", "");
+    for (const item of config.updates) {
+      lines.push(`- ${item}`);
+    }
+    lines.push("");
+  }
   lines.push(
     "> 本页由 `scripts/generate-course-indexes.mjs` 从 `courses.ts` 与章节 frontmatter 生成，章节标题与链接随内容自动更新。",
     ""

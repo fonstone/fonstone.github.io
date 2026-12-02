@@ -1,0 +1,266 @@
+---
+title: "缓存与多核深入：一致性、NUMA 与性能"
+description: "从目录协议、MOESI、内存模型和 NUMA 出发，解释多核缓存为什么会在扩展时变慢，并用 MESI 模拟器复现一次缓存行迁移。"
+date: "2026-12-03"
+order: 17
+tags: ["缓存一致性", "目录协议", "MOESI", "NUMA", "内存模型", "perf c2c"]
+est_time: "90 分钟"
+---
+
+## 1 32 个核，为什么只快 1.3 倍
+
+一台双路服务器，每路 16 核，共 32 核。数据库从 16 核扩到 32 核，吞吐只涨了 30%。CPU 利用率不低，锁也不多，瓶颈在缓存和内存。
+
+可能是跨路访问。CPU 0 的线程读到了 CPU 1 的内存，延迟比本地高，带宽还争抢。可能是缓存一致性。两个线程频繁写同一缓存行，缓存行在两路之间来回迁移。可能是目录或监听带宽。核越多，一致性消息越多，互连先饱和。
+
+**多核扩展不是把核数乘上去。** 缓存层次、一致性协议、内存模型和 NUMA 拓扑共同决定「加一个核」能不能变成「多一份吞吐」。这一章把这些机制拆开。
+
+## 2 缓存层次的设计选择
+
+第 7、8 章讲了缓存的基本结构和优化。到了多核，缓存还要回答几个新问题。
+
+| 选择 | 含义 | 收益 | 代价 |
+| --- | --- | --- | --- |
+| 包含式 L3 | L3 包含所有 L1/L2 的块 | 目录简单，查 L3 就知道核里有没有 | L3 被 L1/L2 挤占，容量浪费 |
+| 非包含式 L3 | L3 不包含所有下层块 | 容量利用率高 | 一致性查询要广播或另建目录 |
+| 末级缓存分片 | L3 按地址切片，每片靠近一个核 | 带宽高，延迟低 | 跨片访问变慢，需要互连 |
+| 受害者缓存 | 被淘汰的块先放受害者缓存 | 减少冲突缺失 | 多一层查找，容量小 |
+| RRIP 替换 | 用重用预测替代精确 LRU | 抗扫描，硬件简单 | 预测错时不如 LRU |
+| 缓存着色 | 按页颜色分配缓存组 | 减少冲突，隔离租户 | 操作系统要配合 |
+
+这些选择没有统一答案。服务器 CPU 通常用大 L3、分片、非包含式或 NINE 结构，靠目录维护一致性。移动 SoC 更重视能效，L3 小，甚至只用 L2 和系统缓存。
+
+### 2.1 包含式的代价
+
+包含式 L3 的好处是目录简单。一个核要写某行，查 L3 就知道哪些核有副本。代价是 L3 必须装下所有 L1/L2 的块，L1/L2 淘汰时 L3 也要跟着失效，容量被浪费。
+
+非包含式 L3 让 L1/L2 和 L3 独立，容量利用率高，但一致性查询不能只靠 L3。要用目录记录每个块的共享者，或者向所有核广播。规模越大，目录越重要。
+
+## 3 一致性协议：监听和目录
+
+第 11 章用 MESI 和伪共享讲了监听协议。监听适合小规模多核，每个核监听总线，谁要写就广播失效。核数一多，广播消息会把总线压垮。
+
+目录协议给每个缓存行维护一个目录项，记录哪些核有副本、谁是所有者、是否脏。一个核要写，只通知目录里记录的核，不广播给所有人。
+
+<MermaidDiagram chart={`flowchart TB
+    C0["核心 0<br/>L1 / L2"] --> DIR["目录<br/>共享者、所有者、脏位"]
+    C1["核心 1<br/>L1 / L2"] --> DIR
+    C2["核心 2<br/>L1 / L2"] --> DIR
+    DIR --> MEM["内存"]
+    DIR --> C0
+    DIR --> C1
+    DIR --> C2
+`} />
+
+这张图是集中式目录。目录可以放在 L3 切片里，也可以单独放。每个目录项要记录共享者位图，核数越多，位图越宽。目录本身也可能成为瓶颈，所以大规模系统用分布式目录，每个地址的目录项放在对应的 L3 切片。
+
+### 3.1 MOESI 比 MESI 多什么
+
+MESI 有 M、E、S、I 四个状态。MOESI 多一个 O，Owned。
+
+- O 状态表示这个核持有脏数据，但其他核也有共享副本。O 状态的核负责在别人读时提供数据，不用先写回内存。
+- M 状态是独占脏数据，没有其他副本。
+- O 状态减少「脏数据先写回内存，再被其他核读」的往返。
+
+| 状态 | 数据是否脏 | 是否有其他副本 | 谁负责提供数据 |
+| --- | --- | --- | --- |
+| M | 是 | 否 | 自己 |
+| O | 是 | 是 | 自己 |
+| E | 否 | 否 | 自己或内存 |
+| S | 否 | 是 | 内存或所有者 |
+| I | 无关 | 无关 | 不适用 |
+
+MOESI 的代价是状态更多，瞬态更复杂。缓存行在迁移过程中可能出现 M→O、O→S、S→M 等中间状态，硬件要处理并发请求，避免死锁和丢数据。
+
+### 3.2 一次远程读的路径
+
+<MermaidDiagram chart={`sequenceDiagram
+    participant C0 as 核心 0
+    participant DIR as 目录
+    participant C1 as 核心 1
+    participant MEM as 内存
+    C1->>DIR: 读地址 A，miss
+    DIR->>DIR: 查共享者位图
+    alt 核心 0 持有 M 或 O
+        DIR->>C0: 转发读请求
+        C0-->>C1: 直接提供数据
+        C0->>DIR: 状态改为 O 或 S
+    else 没有核持有
+        DIR->>MEM: 从内存读
+        MEM-->>C1: 返回数据
+    end
+    DIR->>DIR: 更新目录项
+`} />
+
+这张图要看出，远程读不一定走内存。如果另一个核有脏数据，它可以先把数据转发给请求者，再更新目录。转发减少一次内存往返，但增加了核间互连的流量。
+
+## 4 内存模型：一致性不等于顺序
+
+缓存一致性保证同一个地址的读写最终有序。内存模型保证不同地址的读写在不同核之间的可见顺序。两者不是一回事。
+
+```c
+// 线程 0
+data = 42;
+ready = 1;
+
+// 线程 1
+while (!ready) {}
+assert(data == 42);
+```
+
+缓存一致性不能让这段代码自动正确。线程 0 的 `ready = 1` 可能先于 `data = 42` 被线程 1 看到。线程 1 读到 `ready == 1`，再读 `data`，可能还是旧值。
+
+内存模型规定哪些重排允许。
+
+| 模型 | 允许的重排 | 典型架构 | 同步方式 |
+| --- | --- | --- | --- |
+| 顺序一致 SC | 不允许 | 教学模型 | 不需要额外屏障 |
+| TSO | 写读 | x86 | 读 acquire / 写 release 或 fence |
+| 释放一致性 | 普通访存可重排 | ARM、RISC-V | acquire / release |
+| 弱一致性 | 大部分可重排 | 部分加速器 | 显式 fence |
+
+C11 和 C++11 用 `memory_order_relaxed`、`acquire`、`release`、`seq_cst` 表达这些约束。Java 的 `volatile` 提供 acquire/release 语义，Go 的 `sync/atomic` 也有对应操作。**写并发代码时，先想清楚需要哪种顺序，再选原子操作和屏障，不要靠 `volatile` 碰运气。**
+
+### 4.1 Store buffer 和 invalidate queue
+
+两个硬件结构让内存模型变复杂。
+
+- Store buffer。写操作先放进缓冲区，等缓存行拿到独占权再写入。本核读自己的写可以转发，其他核看到的顺序可能不同。
+- Invalidate queue。收到失效请求先放进队列，立刻回确认，实际失效可以晚一点做。其他核可能暂时读到旧值。
+
+屏障的作用是约束这两个队列。读屏障保证后面的读不被前面的读越过，写屏障保证前面的写先于后面的写可见，全屏障两者都管。具体指令随架构不同，x86 用 `mfence`、`lfence`、`sfence`，RISC-V 用 `fence`。
+
+## 5 NUMA：远端内存的代价
+
+多路服务器里，每个 CPU 有自己的内存控制器。CPU 0 访问本地内存快，访问 CPU 1 的内存慢。这就是 NUMA，非统一内存访问。
+
+<MermaidDiagram chart={`flowchart LR
+    subgraph N0["节点 0"]
+        CPU0["CPU 0<br/>16 核"] --> MEM0["本地内存"]
+        CPU0 --> IO0["本地 I/O"]
+    end
+    subgraph N1["节点 1"]
+        CPU1["CPU 1<br/>16 核"] --> MEM1["本地内存"]
+        CPU1 --> IO1["本地 I/O"]
+    end
+    MEM0 <-->|"互连<br/>远端访问更慢"| MEM1
+    CPU0 -.->|"远端读"| MEM1
+    CPU1 -.->|"远端读"| MEM0
+`} />
+
+NUMA 的延迟差通常在一倍以上，带宽也受互连限制。数据库、虚拟机和内存数据库要尽量把线程和内存放在同一个节点。
+
+操作系统用 first-touch 策略。线程第一次写一个页，页就分配在本地节点。之后线程迁移到别的节点，页还在原节点，访问变成远端。`numactl --cpunodebind=0 --membind=0` 可以绑定 CPU 和内存，`numastat` 看命中分布，`perf c2c` 看缓存行争用。
+
+## 6 性能分析：从 miss 到缓存行迁移
+
+多核缓存问题不能只看 miss rate。要看谁和谁争，争的是哪条缓存行，代价是多少。
+
+- `perf stat` 看 cache-misses、LLC-load-misses、LLC-store-misses。
+- `perf c2c` 看缓存行级别的争用，找出 HITM（hit modified）和远端访问。
+- `numastat` 看本地和远端内存分配。
+- 缓存模拟器看 reuse distance、working set、冲突缺失。
+- 锁分析看临界区长度和等待时间。
+
+一个常见现象是缓存行乒乓。两个核交替写同一行，每次写都要把对方的副本失效，缓存行在核间来回迁移。逻辑上没有共享数据，物理上共享缓存行。解决办法是按缓存行对齐，或者让每个线程用自己的局部变量，最后汇总。
+
+## 7 动手：两核 MESI 模拟器
+
+新建 `mesi_sim.py`。它模拟一条缓存行在两个核之间的状态迁移。
+
+```python
+class Line:
+    def __init__(self):
+        self.state = ["I", "I"]
+        self.data = 0
+        self.log = []
+
+    def read(self, core):
+        other = 1 - core
+        st = self.state[core]
+        if st in ("M", "E", "S"):
+            self.log.append(f"C{core} read hit {st}")
+        else:
+            if self.state[other] == "M":
+                self.log.append("writeback")
+                self.state[other] = "S"
+                self.state[core] = "S"
+            elif self.state[other] == "E":
+                self.state[other] = "S"
+                self.state[core] = "S"
+            elif self.state[other] == "S":
+                self.state[core] = "S"
+            else:
+                self.state[core] = "E"
+            self.log.append(f"C{core} read miss -> {self.state[core]}")
+        return self.data
+
+    def write(self, core, value):
+        other = 1 - core
+        st = self.state[core]
+        if st == "M":
+            self.data = value
+            self.log.append(f"C{core} write hit M")
+        elif st == "E":
+            self.state[core] = "M"
+            self.data = value
+            self.log.append(f"C{core} write hit E->M")
+        elif st == "S":
+            self.state[core] = "M"
+            self.state[other] = "I"
+            self.data = value
+            self.log.append(f"C{core} write hit S->M, invalidate C{other}")
+        else:
+            if self.state[other] == "M":
+                self.log.append("writeback")
+            self.state[other] = "I"
+            self.state[core] = "M"
+            self.data = value
+            self.log.append(f"C{core} write miss -> M, invalidate C{other}")
+
+line = Line()
+for op in [("read", 0), ("read", 1), ("write", 0, 42), ("read", 1), ("write", 1, 7)]:
+    if op[0] == "read":
+        line.read(op[1])
+    else:
+        line.write(op[1], op[2])
+    print(line.state, line.log[-1])
+```
+
+预期输出。
+
+```text
+['E', 'I'] C0 read miss -> E
+['S', 'S'] C1 read miss -> S
+['M', 'I'] C0 write hit S->M, invalidate C1
+['S', 'S'] C1 read miss -> S
+['I', 'M'] C1 write hit S->M, invalidate C0
+```
+
+这五行对应一次完整的缓存行迁移。C0 先独占，C1 读后变共享，C0 写后独占并失效 C1，C1 再读时 C0 要写回，最后 C1 写又失效 C0。**每次写都要拿独占权，这就是缓存行乒乓的根源。**
+
+## 8 应用场景：数据库、虚拟机和多租户
+
+数据库。Buffer Pool 的页、锁、索引节点都可能被多个线程访问。NUMA 绑定、缓存行对齐和分区锁能减少远端访问和缓存行迁移。
+
+虚拟机。虚拟机的内存可能分布在多个 NUMA 节点，vCPU 调度到远端节点会变慢。NUMA-aware 调度和内存迁移是虚拟化性能的关键。
+
+多租户。同一台机器跑多个租户，缓存和内存带宽互相干扰。缓存着色、LLC 隔离和带宽配额可以限制一个租户把另一个租户挤出去。
+
+## 9 练习
+
+1. 给 `mesi_sim.py` 加一个 `O` 状态，实现 M→O 的远程读，比较有 O 和无 O 时一次「脏数据被两个核读」的总线消息数。
+2. 用第 11 章的 `false_sharing.c` 跑未填充和填充两个版本，再用 `perf c2c` 看 HITM 次数。没有 `perf c2c` 的读者记录运行时间。
+3. 解释 NUMA 下 first-touch 策略为什么会让线程迁移后变慢，给出一种修复方法。
+
+### 成果物
+
+- `mesi_sim.py`，能跑出上面的状态迁移。
+- 一张表，记录每个操作后的两个核状态和总线消息。
+- 一段 200 字以内的解释，说明缓存行乒乓和 NUMA 远端访问的区别。
+
+## 10 下一章的问题
+
+CPU 和缓存决定了一个线程能跑多快，GPU 则用几千个线程和 SIMT 把吞吐做上去。下一章进入 GPU 微结构，看 SM、warp 调度、合并访问和 Tensor Core 怎么共同决定一个 kernel 的性能。
+
+> 对应原书第 5 章 5.2 到 5.7 节、第 2 章 2.5 节、附录 I 的一致性与同步。NUMA 延迟数字是数量级，具体服务器以规格和实测为准。

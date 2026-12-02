@@ -1,0 +1,319 @@
+---
+title: "综合实践：CPU/GPU 性能实验室"
+description: "把前十九章的 CPU、缓存、RISC-V 和 GPU 工具合成四条实验线，用 perf、模拟器和 Roofline 完成一份可复现的 CPU/GPU 性能报告。"
+date: "2026-12-03"
+order: 19
+tags: ["性能实验", "perf", "IPC", "Roofline", "RISC-V", "GPU"]
+est_time: "180 分钟"
+---
+
+## 1 四条实验线，一份报告
+
+前面十九章给了四套工具。第 16 章用窗口模型看 CPU 的 IPC，第 17 章用 MESI 模拟器看缓存行迁移，第 15 章用 RV32I 模拟器执行指令，第 18 章用合并访问模型看 GPU 事务。现在是把它们放到同一张实验台上。
+
+这一章是实验课，不是新概念课。你需要做三件事。
+
+1. 跑一条 CPU 基线，记录时间、IPC、缓存缺失和分支误预测。
+2. 从缓存与多核、RISC-V、GPU 三条线里至少选两条，完成对应实验。
+3. 写一份报告，指出一个瓶颈，做一个单变量改动，用数据验证。
+
+<MermaidDiagram chart={`flowchart TB
+    A["实验 A<br/>CPU 基线与依赖链"] --> R["统一报告"]
+    B["实验 B<br/>缓存与多核"] --> R
+    C["实验 C<br/>RISC-V 模拟器"] --> R
+    D["实验 D<br/>GPU 合并访问"] --> R
+    R --> Q["瓶颈判断"]
+    Q --> X["单变量改动"]
+    X --> V["复测与结论"]
+`} />
+
+这张图是实验的组织方式。A 是必做基线，B、C、D 至少选两条。四条线的数据最后都回到同一张报告，而不是各写各的。
+
+**实验的验收标准不是「跑出数字」，而是「别人按你的命令能复现同一组数字，并能解释差异」。**
+
+## 2 实验环境与记录规范
+
+默认环境。
+
+- Python 3.12，标准库优先。
+- C 实验用 `gcc` 或 `clang`，Linux 或 WSL2。
+- `perf stat` 只在 Linux 或 WSL2 提供。没有权限时用程序计时和模拟器复算。
+- GPU 实验不要求 CUDA。合并访问和 warp 调度用 Python 模拟，有 GPU 的读者可以加做 Nsight Compute。
+
+每次实验记录六件事。机器型号、CPU 频率、内存容量、操作系统、编译器版本、编译选项。没有这些，数字无法复现，也无法比较。
+
+每个配置跑三次，取中位数。如果三次差异超过 10%，先检查系统负载、频率和温度，再继续。
+
+## 3 实验线 A：CPU 微结构与 IPC
+
+### 3.1 基线矩阵乘
+
+新建 `matmul.c`。
+
+```c
+#include <stdio.h>
+#include <time.h>
+
+#define N 512
+
+static double A[N][N], B[N][N], C[N][N];
+
+double now(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec + ts.tv_nsec / 1e9;
+}
+
+int main(void) {
+    for (int i = 0; i < N; i++) {
+        for (int j = 0; j < N; j++) {
+            A[i][j] = (i + j) % 7;
+            B[i][j] = (i * j) % 5;
+            C[i][j] = 0;
+        }
+    }
+
+    double t0 = now();
+    for (int i = 0; i < N; i++) {
+        for (int j = 0; j < N; j++) {
+            for (int k = 0; k < N; k++) {
+                C[i][j] += A[i][k] * B[k][j];
+            }
+        }
+    }
+    double t1 = now();
+
+    double flops = 2.0 * N * N * N;
+    printf("N=%d time=%.3f s GFLOPS=%.2f checksum=%.1f\n",
+           N, t1 - t0, flops / (t1 - t0) / 1e9, C[N / 2][N / 2]);
+    return 0;
+}
+```
+
+编译运行。
+
+```bash
+gcc -O2 matmul.c -o matmul
+./matmul
+./matmul
+./matmul
+```
+
+### 3.2 用 perf 看 CPU 内部
+
+```bash
+perf stat -e cycles,instructions,cache-references,cache-misses,\
+branch-instructions,branch-misses ./matmul
+```
+
+记录六个指标，算 IPC 和两个缺失率。
+
+```text
+IPC = instructions ÷ cycles
+缓存缺失率 = cache-misses ÷ cache-references
+分支误预测率 = branch-misses ÷ branch-instructions
+```
+
+如果 `perf` 报权限错误，先看 `/proc/sys/kernel/perf_event_paranoid`，或者用 `sudo perf stat`。容器里可能没有权限，改用课程模拟器。
+
+### 3.3 依赖链实验
+
+新建 `dep_chain.c`。
+
+```c
+#include <stdio.h>
+#include <time.h>
+
+#define N 100000000L
+
+double now(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec + ts.tv_nsec / 1e9;
+}
+
+int main(void) {
+    volatile unsigned long x = 1;
+    double t0 = now();
+    for (long i = 0; i < N; i++) {
+        x = x * 3 + 1;
+    }
+    double t1 = now();
+    printf("chain: %.3f s x=%lu\n", t1 - t0, x);
+    return 0;
+}
+```
+
+这个循环是一条长依赖链，每条指令都要等上一条的结果。把 `x` 换成四个独立变量，每个变量各跑 `N/4` 次，再测一次。独立版本应该明显更快，因为四条链可以并行。
+
+| 版本 | 时间 | 推测 IPC | 结论 |
+| --- | --- | --- | --- |
+| 单链 |  |  |  |
+| 四链 |  |  |  |
+
+### 3.4 可选：llvm-mca
+
+如果装了 LLVM，可以用 `llvm-mca` 静态分析一段汇编的吞吐和端口压力。
+
+```bash
+llvm-mca -mtriple=x86_64-unknown-linux-gnu -mcpu=skylake dep_chain.s
+```
+
+输出会给出每条指令的延迟、吞吐和资源压力。它不跑真实程序，但能解释「为什么这段代码上不去」。
+
+## 4 实验线 B：缓存与多核
+
+### 4.1 缓存模拟器
+
+用第 7、8 章的 `cache_sim.py`，跑行优先和列优先两种遍历，记录命中率和 AMAT。再改相联度 1、2、4、8，看命中率怎么变。
+
+```text
+AMAT = 命中时间 + 缺失率 × 缺失代价
+```
+
+### 4.2 伪共享
+
+用第 11 章的 `false_sharing.c`，编译运行。
+
+```bash
+gcc -O2 -pthread false_sharing.c -o false_sharing
+./false_sharing
+```
+
+记录未填充、填充、单线程三种情况的时间。再用 `perf c2c` 看缓存行争用。
+
+```bash
+perf c2c record ./false_sharing
+perf c2c report
+```
+
+不同 CPU 支持的事件不同。没有 `perf c2c` 的读者用运行时间对比，并在报告里写明限制。
+
+### 4.3 MESI 模拟器
+
+用第 17 章的 `mesi_sim.py`，跑一遍「C0 读、C1 读、C0 写、C1 读、C1 写」，记录每次操作后的状态和总线消息。
+
+| 操作 | C0 状态 | C1 状态 | 总线消息 |
+| --- | --- | --- | --- |
+| C0 读 |  |  |  |
+| C1 读 |  |  |  |
+| C0 写 |  |  |  |
+| C1 读 |  |  |  |
+| C1 写 |  |  |  |
+
+## 5 实验线 C：RISC-V
+
+用第 15 章的 `rv32_sim.py`，完成两件事。
+
+1. 加 `slti` 和 `bne`，写一个循环计算 `1+2+...+10`，输出 55。
+2. 用 `objdump` 反汇编一个 C 函数，数出循环体的指令数，标出 `ra`、`s0` 的保存和恢复。
+
+如果装了 RISC-V 工具链。
+
+```bash
+riscv64-unknown-elf-gcc -march=rv64gc -mabi=lp64d -O2 -S sum.c -o sum.s
+riscv64-unknown-elf-objdump -d sum.o
+```
+
+记录三项。
+
+| 项目 | 结果 |
+| --- | --- |
+| 循环体指令数 |  |
+| 保存的寄存器 |  |
+| 分支指令和偏移 |  |
+
+## 6 实验线 D：GPU
+
+用第 18 章的 `coalescing.py`，算 `stride=1, 2, 4, 8, 32` 的 sector 数和效率。
+
+| stride | sector 数 | 传输字节 | 效率 |
+| --- | --- | --- | --- |
+| 1 |  |  |  |
+| 2 |  |  |  |
+| 4 |  |  |  |
+| 8 |  |  |  |
+| 32 |  |  |  |
+
+再用第 10 章的 `roofline.py` 算一个矩阵乘的算术强度、拐点和瓶颈。有 GPU 的读者可以跑一个 CUDA 矩阵乘，用 Nsight Compute 看 memory throughput、compute throughput 和 warp stall reason。
+
+没有 GPU 也能做。合并访问模型和 roofline 已经能说明「事务数」和「算力/带宽」两个核心问题。
+
+## 7 统一报告模板
+
+```markdown
+# CPU/GPU 性能实验报告
+
+## 环境
+- CPU / GPU：
+- 内存：
+- 系统：
+- 编译器：
+- 编译选项：
+
+## 实验 A：CPU 基线
+| 运行 | 时间 | GFLOPS | IPC | cache miss | branch miss |
+| --- | --- | --- | --- | --- | --- |
+| 1 |  |  |  |  |  |
+| 2 |  |  |  |  |  |
+| 3 |  |  |  |  |  |
+| 中位数 |  |  |  |  |  |
+
+## 实验 B：缓存与多核
+| 配置 | 命中率 | 时间 | 说明 |
+| --- | --- | --- | --- |
+
+## 实验 C：RISC-V
+| 项目 | 结果 |
+| --- | --- |
+
+## 实验 D：GPU
+| stride | sector 数 | 效率 |
+| --- | --- | --- |
+
+## 瓶颈判断
+- 证据：
+- 判断：
+- 下一步：
+
+## 单变量改动
+| 改动 | 改动前 | 改动后 | 加速比 | 结论 |
+| --- | --- | --- | --- | --- |
+```
+
+报告要写清「哪个指标支持哪个判断」。例如，IPC 低、cache miss 高、矩阵乘的算术强度高，说明瓶颈在缓存而不是算力。不要只写「感觉快了」。
+
+## 8 验收标准
+
+一份合格报告至少满足五条。
+
+1. 环境完整，别人能按命令复现。
+2. 每个配置有三次测量和中位数。
+3. 至少有四个指标，其中一个是硬件计数器或模拟器输出。
+4. 瓶颈判断有数据支持，不是猜测。
+5. 单变量改动只改一项，前后数字可比较。
+
+加分项。
+
+- 用 `perf c2c` 找到一次真实的缓存行争用。
+- 给 RISC-V 模拟器加异常或 CSR。
+- 用 Nsight Compute 解释一个 GPU kernel 的 stall。
+- 把 CPU 和 GPU 的 Roofline 放在同一张图上比较。
+
+## 9 练习
+
+1. 完成实验 A，填六指标表，算 IPC 和两个缺失率。
+2. 从 B、C、D 中选两条，完成对应实验和表格。
+3. 选一个瓶颈，做一个单变量改动，写清预测、结果和差异。
+
+### 成果物
+
+- `matmul.c`、`dep_chain.c` 和编译命令。
+- 缓存、RISC-V、GPU 实验的代码和输出。
+- 一份 `report.md`，包含环境、四张表、瓶颈判断和单变量验证。
+
+## 10 下一章的问题
+
+实验做完了，课程的主线也走完了。原书还有 13 个附录，覆盖存储、互连、嵌入式、算术、ISA 历史和地址翻译。下一章给一张内容地图，告诉你哪些附录现在读，哪些遇到问题再查。
+
+> 对应原书第 1 章 1.8 到 1.10 节、第 3 章 3.12 节、第 4 章的 Roofline、附录 D 的排队论。`perf` 命令和事件名以 Linux 内核版本和 CPU 支持为准。

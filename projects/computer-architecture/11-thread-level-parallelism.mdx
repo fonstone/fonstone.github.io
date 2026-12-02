@@ -1,0 +1,300 @@
+---
+title: "多核、缓存一致性与内存模型"
+description: "用 MESI、目录协议和伪共享实验解释多核为什么不能免费加速，以及锁、屏障和内存模型各自约束什么。"
+date: "2026-12-02"
+order: 11
+tags: ["多核", "缓存一致性", "MESI", "伪共享", "内存模型", "内存屏障"]
+est_time: "90 分钟"
+---
+
+## 1 两个线程各加各的，为什么变慢了
+
+两个线程，各自把一个计数器加一亿次。计数器是两个独立的变量，逻辑上没有共享。直觉上，两个核并行，时间应该接近单线程的一半。
+
+实际可能只快 20%，甚至更慢。原因在两个变量落在同一条缓存行里。一个核写自己的计数器，缓存一致性协议要把另一个核的那条缓存行失效。另一个核再写，又要抢回来。两个核没有共享数据，却在共享缓存行，这叫伪共享。
+
+**多核不是把单核复制几份。** 共享缓存、一致性协议、内存模型和锁，都会把并行收益吃掉。这一章先看缓存一致性，再看伪共享和内存模型，最后用实验量一次。
+
+## 2 多核的存储结构
+
+<MermaidDiagram chart={`flowchart TB
+    subgraph C0["核心 0"]
+        P0["L1 / L2 私有缓存"]
+    end
+    subgraph C1["核心 1"]
+        P1["L1 / L2 私有缓存"]
+    end
+    subgraph C2["核心 2"]
+        P2["L1 / L2 私有缓存"]
+    end
+    P0 --> L3["共享 L3 缓存"]
+    P1 --> L3
+    P2 --> L3
+    L3 --> MEM["DRAM"]
+    L3 --> DIR["目录 / 监听"]
+    DIR --> P0
+    DIR --> P1
+    DIR --> P2
+`} />
+
+这张图是典型的片上多核。每个核有私有 L1/L2，共享 L3 和内存。私有缓存让每个核能快速访问自己的数据，但也带来一个问题。同一个地址可能在多个私有缓存里有副本，一个核改了，其他核的副本就旧了。
+
+缓存一致性协议保证，所有核最终看到同一个地址的同一个值。注意是「最终」，不是「立刻」。一致性协议管的是单个地址的读写顺序，内存模型管的是不同地址之间的可见顺序。两者经常被混在一起，后面会分开。
+
+## 3 MESI：四个状态管一条缓存行
+
+MESI 给每条缓存行四个状态。
+
+| 状态 | 含义 | 是否脏 | 其他核有副本 |
+| --- | --- | --- | --- |
+| M | Modified，已修改 | 是 | 否 |
+| E | Exclusive，独占 | 否 | 否 |
+| S | Shared，共享 | 否 | 可能 |
+| I | Invalid，无效 | 无关 | 无关 |
+
+<MermaidDiagram chart={`stateDiagram-v2
+    [*] --> I
+    I --> E: 本地读，其他核没有
+    I --> S: 本地读，其他核有
+    I --> M: 本地写
+    E --> M: 本地写
+    E --> S: 远程读
+    S --> M: 本地写，失效其他副本
+    S --> I: 远程写
+    M --> S: 远程读，写回
+    M --> I: 远程写，写回
+`} />
+
+这张图要看出三件事。第一，本地写之前，必须先拿到独占权，把其他核的副本失效。第二，远程读会把 M 状态的脏数据写回，再变成共享。第三，状态迁移不是免费的，每次失效和写回都要发消息。
+
+### 3.1 监听协议
+
+小规模多核用监听协议。每个核监听总线上的读写事务，发现别的核要写自己缓存的地址，就把自己的副本失效。实现简单，但核数多了，广播消息会成为瓶颈。
+
+### 3.2 目录协议
+
+大规模多核用目录协议。目录记录每个缓存行被哪些核共享，哪个核是所有者。一个核要写，只通知目录里记录的核，不广播给所有人。
+
+目录的代价是存储和查找。每个缓存行要有目录项，目录本身也可能成为瓶颈。原书第 5 章把监听和目录放在一起比较，核心取舍是「广播的带宽」对「目录的存储和延迟」。
+
+## 4 伪共享：没有共享数据，却在共享缓存行
+
+缓存行通常是 64 字节。两个 `long` 变量相邻，会落在同一行。
+
+```c
+typedef struct {
+    volatile long x;
+} Unpadded;
+
+typedef struct {
+    volatile long x;
+    char pad[64];
+} Padded;
+```
+
+`Unpadded` 占 8 字节，两个实例相邻，同一条缓存行。`Padded` 占 72 字节，`x` 之间隔了 64 字节，落在不同行。
+
+两个线程各加各的 `x`。
+
+```c
+Unpadded u[2];
+Padded p[2];
+
+void *work_u(void *arg) {
+    volatile long *x = (volatile long *)arg;
+    for (long i = 0; i < N; i++) (*x)++;
+    return NULL;
+}
+
+void *work_p(void *arg) {
+    volatile long *x = (volatile long *)arg;
+    for (long i = 0; i < N; i++) (*x)++;
+    return NULL;
+}
+```
+
+逻辑完全一样，只是地址布局不同。伪共享版本每次写都要把对方的缓存行失效，另一个核下一次写又要抢回来。两个核的总线流量和一致性消息大幅增加，时间可能比单线程还长。
+
+<MermaidDiagram chart={`sequenceDiagram
+    participant C0 as 核心 0
+    participant C1 as 核心 1
+    participant BUS as 一致性总线
+    C0->>BUS: 读 x0 所在行，E 状态
+    C1->>BUS: 读 x1 所在行，同一行，S 状态
+    C0->>BUS: 写 x0，请求独占
+    BUS->>C1: 失效副本
+    C1-->>BUS: 确认失效
+    C1->>BUS: 写 x1，请求独占
+    BUS->>C0: 失效副本
+    C0-->>BUS: 确认失效
+    Note over C0,C1: 两个变量无关，却反复互相失效
+`} />
+
+这张图是伪共享的本质。两个线程写的是不同变量，但一致性协议按缓存行工作，所以它们在同一行上互相抢。解决办法不是加锁，而是把变量按缓存行对齐，或者让每个线程用自己的局部变量，最后再汇总。
+
+## 5 同步：锁、原子指令和屏障
+
+缓存一致性保证单个地址的最终一致，但不保证复合操作的原子性。`x++` 是读、加、写三步，两个核同时做会丢更新。
+
+### 5.1 原子指令
+
+最常见的原子操作是 test-and-set 和 compare-and-swap，RISC-V 用 load-reserved/store-conditional。
+
+```c
+int test_and_set(int *lock) {
+    return __atomic_exchange_n(lock, 1, __ATOMIC_ACQUIRE);
+}
+```
+
+拿锁时自旋，直到 exchange 返回 0。释放锁时写 0。原子指令由缓存一致性协议保证，同一时刻只有一个核能成功。
+
+### 5.2 锁的代价
+
+自旋锁在锁竞争激烈时会浪费 CPU。更好的做法是排队锁、ticket lock 或 futex，把等待的线程挂起。锁的粒度也很重要。锁太大，并发度低；锁太小，开销和死锁风险高。
+
+### 5.3 内存屏障
+
+编译器和 CPU 都会重排内存访问。单线程看不出问题，多线程可能看到意外的顺序。
+
+```c
+// 线程 0
+data = 42;
+ready = 1;
+
+// 线程 1
+while (!ready) {}
+assert(data == 42);
+```
+
+如果没有屏障，线程 0 的 `ready = 1` 可能先于 `data = 42` 被其他核看到，线程 1 就会读到旧的 `data`。内存屏障约束屏障前后的访问顺序，编译器和 CPU 都不能越过。
+
+不同架构的默认内存模型不同。x86 是 TSO，写读可以重排，但读写、写写、读读有较强顺序。ARM 和 RISC-V 更弱，需要显式的 acquire/release 或 fence。C11 和 C++11 的原子类型把内存序写进语言，`memory_order_relaxed`、`acquire`、`release`、`seq_cst` 对应不同的约束强度。
+
+**`volatile` 不是同步工具。** 它只告诉编译器不要优化掉这个访问，不保证 CPU 的可见顺序，也不保证原子性。跨线程同步要用原子操作、锁或屏障。
+
+## 6 一致性 vs 一致性模型
+
+这两个词很容易混。
+
+- 缓存一致性。保证同一个地址的读写在所有核看来是串行的，最终都看到同一个值。
+- 内存一致性模型。规定不同地址的读写在不同核之间的可见顺序。
+
+顺序一致性是最强的模型，所有核看到的操作顺序和程序顺序一致。实现代价高，会限制硬件优化。TSO 允许写读重排，x86 用。释放一致性把同步操作和普通访存放在一起，acquire 保证后面的读写不提前，release 保证前面的读写不拖后。
+
+| 模型 | 允许的重排 | 典型架构 | 代价 |
+| --- | --- | --- | --- |
+| 顺序一致 | 不允许 | 教学模型 | 性能最低 |
+| TSO | 写读 | x86 | 中等 |
+| 释放一致性 | 普通访存可重排 | ARM、RISC-V | 需要显式屏障 |
+| 弱一致性 | 大部分可重排 | 部分加速器 | 编程最复杂 |
+
+这张表要看出，内存模型是性能和编程复杂度的取舍。越弱，硬件越自由，软件越要小心。
+
+## 7 动手：伪共享实验
+
+新建 `false_sharing.c`。
+
+```c
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <time.h>
+
+#define N 50000000L
+
+typedef struct {
+    volatile long x;
+} Unpadded;
+
+typedef struct {
+    volatile long x;
+    char pad[64];
+} Padded;
+
+Unpadded u[2];
+Padded p[2];
+
+void *work_u(void *arg) {
+    volatile long *x = (volatile long *)arg;
+    for (long i = 0; i < N; i++) (*x)++;
+    return NULL;
+}
+
+void *work_p(void *arg) {
+    volatile long *x = (volatile long *)arg;
+    for (long i = 0; i < N; i++) (*x)++;
+    return NULL;
+}
+
+double now(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec + ts.tv_nsec / 1e9;
+}
+
+void run(const char *name, void *(*fn)(void *), void *a0, void *a1) {
+    pthread_t t0, t1;
+    double start = now();
+    pthread_create(&t0, NULL, fn, a0);
+    pthread_create(&t1, NULL, fn, a1);
+    pthread_join(t0, NULL);
+    pthread_join(t1, NULL);
+    printf("%s: %.3f s\n", name, now() - start);
+}
+
+int main(void) {
+    run("unpadded", work_u, (void *)&u[0].x, (void *)&u[1].x);
+    run("padded", work_p, (void *)&p[0].x, (void *)&p[1].x);
+    return 0;
+}
+```
+
+编译运行。
+
+```bash
+gcc -O2 -pthread false_sharing.c -o false_sharing
+./false_sharing
+```
+
+预期输出格式。
+
+```text
+unpadded: 1.234 s
+padded: 0.456 s
+```
+
+具体数字随机器变化，但通常填充版本明显更快。填充后两个计数器落在不同缓存行，写操作不再互相失效。代价是每个计数器多占 64 字节，缓存利用率下降。
+
+如果有 `perf`，可以看一致性相关的计数器。
+
+```bash
+perf stat -e cache-misses,cache-references ./false_sharing
+```
+
+不同 CPU 支持的事件不同，`perf list` 能查。没有 `perf` 的读者用运行时间对比即可。
+
+## 8 应用场景：线程池、NUMA 和内存模型
+
+线程池。每个工作线程有自己的任务队列和统计计数器，队列之间按缓存行对齐，避免伪共享。任务窃取时再跨队列访问，减少一致性流量。
+
+NUMA。多路服务器里，每个 CPU 有自己的本地内存。访问本地内存比远程内存快，操作系统和运行时要把线程和内存放在同一个节点。数据库和虚拟机会做 NUMA 绑定。
+
+内存模型。Java 的 `volatile`、C++ 的 `std::atomic`、Go 的 `sync/atomic` 都对应底层的内存序。写并发代码时，先想清楚需要哪种顺序，再选原子操作和屏障，不要靠 `volatile` 碰运气。
+
+## 9 练习
+
+1. 画出 MESI 四个状态在「本地读、本地写、远程读、远程写」下的迁移，标出哪些迁移要发失效消息。
+2. 用 `false_sharing.c` 跑未填充和填充两个版本，记录时间。把 `N` 改小十倍，观察差距是否还在。
+3. 解释缓存一致性和内存一致性的区别。`volatile` 能保证哪一个，不能保证哪一个。
+
+### 成果物
+
+- `false_sharing.c`，能编译运行，输出两个版本的时间。
+- 一张表，记录未填充、填充、单线程三种情况的时间。
+- 一段 200 字以内的解释，说明伪共享为什么发生，以及你的填充方案。
+
+## 10 下一章的问题
+
+多核把一台服务器用满，但一台服务器不够时怎么办。下一章把视角拉到机房，看仓库级计算机怎么用几万台服务器、网络和存储撑起一个请求，以及为什么平均利用率高不代表尾延迟低。
+
+> 对应原书第 5 章 5.1 到 5.6 节。MESI 状态迁移是简化版，实际协议还有 O、E 等变体和目录扩展。

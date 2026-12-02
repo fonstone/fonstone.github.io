@@ -29,7 +29,7 @@ projects/
 ```
 
 - `<course-slug>` 与 `src/lib/constants/courses.ts` 里 `COURSES[].slug` 完全一致，也是 URL 段 `/projects/<course-slug>`。
-- 现有八门课：`ai-infra`、`ai-agent`、`autosar-functional-safety`、`chcore`、`qemu`、`rdma`、`rust-learning`、`rust-os`。
+- 现有九门课：`ai-infra`、`ai-agent`、`autosar-functional-safety`、`chcore`、`computer-architecture`、`qemu`、`rdma`、`rust-learning`、`rust-os`。
 - 章节文件用两位序号开头，序号与 frontmatter 的 `order` 一致，便于按文件名排序：
   - 多数课程用 `NN-slug.md`，如 `projects/rdma/09-queue-pair.md`、`projects/ai-agent/01-intro-to-agents.md`。
   - `rust-os` 用 `chNN-MM-slug.mdx`，如 `projects/rust-os/ch01-01-architecture.mdx`，其中 `chNN-00-index` 是每章索引。

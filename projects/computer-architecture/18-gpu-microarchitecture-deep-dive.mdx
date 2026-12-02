@@ -1,0 +1,213 @@
+---
+title: "GPU 微结构深入：SM、Warp 与 Tensor Core"
+description: "拆开 GPU 的 GPC、SM、warp 调度器、寄存器堆和共享内存，解释占用率很高但 kernel 仍慢的原因，并用合并访问模拟器量化事务数。"
+date: "2026-12-03"
+order: 18
+tags: ["GPU 微结构", "SM", "Warp", "Occupancy", "Tensor Core", "合并访问"]
+est_time: "90 分钟"
+---
+
+## 1 占用率 100%，为什么还是慢
+
+一个 GPU kernel 的 occupancy 是 100%，每个 SM 都排满了 warp。理论上延迟应该被藏住，实际只跑到峰值的三成。
+
+原因可能有很多。warp 在等全局内存，合并访问没做好，一次 warp 读 32 个分散地址，变成 32 次事务。共享内存 bank 冲突，32 个线程打到同一个 bank。指令依赖太长，warp 没有足够的 ILP。Tensor Core 没用上，矩阵乘还在走普通 FMA。
+
+**占用率只说明「有多少 warp 可以选」，不说明「选出来的 warp 能立刻执行」。** 这一章从 GPU 的芯片层次开始，拆开 SM、warp 调度、存储层次和 Tensor Core。
+
+## 2 GPU 的芯片层次
+
+不同厂商的名字不同，结构可以对应起来看。
+
+| 层次 | NVIDIA | AMD | 作用 |
+| --- | --- | --- | --- |
+| 芯片 | GPU | GPU | 全部计算和存储资源 |
+| 大簇 | GPC | Shader Engine | 一组 TPC / CU |
+| 中簇 | TPC | Compute Unit | 两个 SM 或一组 CU |
+| 执行单元 | SM | CU | 调度 warp / wavefront，执行指令 |
+| 子分区 | SM sub-partition | SIMD | 一个 warp 调度器加执行单元 |
+
+一个 NVIDIA SM 通常有 4 个 sub-partition，每个 sub-partition 有自己的 warp 调度器、寄存器文件和执行单元。SM 还共享 L1 / 共享内存、纹理单元和 Tensor Core。
+
+<MermaidDiagram chart={`flowchart TB
+    GPU["GPU"] --> GPC0["GPC 0"]
+    GPU --> GPC1["GPC 1"]
+    GPC0 --> TPC0["TPC 0"]
+    TPC0 --> SM0["SM 0"]
+    TPC0 --> SM1["SM 1"]
+    subgraph SM["一个 SM"]
+        S0["Sub-partition 0<br/>warp 调度器 + 寄存器"]
+        S1["Sub-partition 1"]
+        S2["Sub-partition 2"]
+        S3["Sub-partition 3"]
+        L1["共享内存 / L1"]
+        TC["Tensor Core"]
+        S0 --> L1
+        S1 --> L1
+        S2 --> L1
+        S3 --> L1
+        S0 --> TC
+        S1 --> TC
+        S2 --> TC
+        S3 --> TC
+    end
+    SM --> L2["L2 切片"]
+    L2 --> HBM["HBM"]
+`} />
+
+这张图要看出，GPU 的并行是分层的。GPC 之间、SM 之间、sub-partition 之间都能并行，但共享 L2 和 HBM。一个 kernel 的瓶颈可能在某一个 sub-partition 的调度器，也可能在 L2 或 HBM。
+
+## 3 SIMT：一条指令，多个线程
+
+GPU 把线程按 warp 分组，NVIDIA 通常是 32 个线程，AMD 的 wavefront 常见 64 个，也支持 wave32。同一个 warp 的线程执行同一条指令，操作不同的数据。这就是 SIMT，单指令多线程。
+
+### 3.1 分支发散
+
+一个 warp 里的线程走同一个分支时，32 个线程一起执行。如果 16 个走 `if`，16 个走 `else`，warp 要串行执行两条路径，每条路径只有一半线程有效。
+
+```c
+if (x[tid] > 0) {
+    y[tid] = x[tid] * 2;
+} else {
+    y[tid] = x[tid] - 1;
+}
+```
+
+如果 `x` 的符号随机，warp 里两条路径都走，效率减半。数据排列如果能让同一个 warp 的线程走同一路径，效率就高。这是 GPU 编程里数据布局重要的原因之一。
+
+<MermaidDiagram chart={`sequenceDiagram
+    participant S as Warp 调度器
+    participant W as Warp 32 线程
+    participant A as 路径 A
+    participant B as 路径 B
+    S->>W: 发射分支指令
+    W->>A: 16 个线程执行 if
+    Note over A: 另外 16 个线程屏蔽
+    A-->>W: 路径 A 完成
+    W->>B: 16 个线程执行 else
+    Note over B: 前 16 个线程屏蔽
+    B-->>W: 路径 B 完成
+    Note over S,W: 总时间接近两条路径之和
+`} />
+
+这张图要看出，分支发散不是线程切换，而是同一个 warp 串行走两条路径。路径越多，有效利用率越低。
+
+### 3.2 延迟隐藏和占用率
+
+GPU 靠大量 warp 隐藏延迟。一个 warp 发出一条 load，等几百个周期，调度器切换到另一个就绪 warp。只要就绪 warp 足够多，执行单元就不空。
+
+occupancy 是一个 SM 上活跃 warp 数占最大 warp 数的比例。occupancy 受寄存器用量、共享内存、线程块大小和硬件上限限制。
+
+occupancy 高不等于性能高。一个 kernel 用满寄存器，occupancy 只有 25%，但每个线程的计算密度高，ILP 足够，性能可能更好。反过来，occupancy 100% 但所有 warp 都在等同一条内存通道，还是会慢。
+
+| 指标 | 说明 | 高了会怎样 |
+| --- | --- | --- |
+| occupancy | 活跃 warp / 最大 warp | 延迟隐藏机会多，但寄存器可能不够 |
+| ILP | 单个 warp 内独立指令数 | 减少等待，但寄存器压力大 |
+| MLP | 在途内存请求数 | 带宽利用率高，但缓存可能被挤 |
+| 分支发散 | warp 内走不同路径的线程比例 | 有效线程数下降 |
+
+## 4 存储层次：合并访问和 bank 冲突
+
+GPU 的存储层次和 CPU 类似，但更强调带宽和并行。
+
+- 寄存器。每个线程私有，数量多，访问最快。
+- 共享内存 / L1。每个 SM 一块，线程块内共享，可编程划分。
+- L2。全芯片共享，按地址切片。
+- HBM。容量大、带宽高，延迟也高。
+
+### 4.1 合并访问
+
+一个 warp 的 32 个线程访问全局内存时，硬件把地址合并成尽量少的事务。32 个线程读连续的 32 个 `float`，共 128 字节，可以合并成 4 个 32 字节 sector。32 个线程读相隔 128 字节的地址，每个线程一个 sector，变成 32 个事务。
+
+```c
+// 合并访问
+y[tid] = x[tid];
+
+// 跨步访问，效率低
+y[tid] = x[tid * 32];
+```
+
+矩阵转置、卷积和稀疏矩阵都要注意访问模式。共享内存可以做 tile 转置，把跨步访问变成连续访问。第 13 章的 TPU 用片上缓冲做类似的事。
+
+### 4.2 Bank 冲突
+
+共享内存分成多个 bank，通常 32 个。一个 warp 的线程同时访问共享内存时，如果两个线程打到同一个 bank 的不同地址，就要串行。连续访问 `smem[tid]` 通常无冲突，跨步访问 `smem[tid * 32]` 可能让 32 个线程全打到同一个 bank，变成 32 路冲突。
+
+解决办法是填充数组、改变索引映射，或者用向量化访问。**共享内存的带宽很高，但前提是访问模式对。**
+
+## 5 Tensor Core：矩阵乘的专用单元
+
+Tensor Core 是 GPU 里的矩阵乘加单元。它一次完成一个小矩阵块的乘加，比如 FP16 的 `m16n8k16`，再把结果累加到 FP32。相比每个线程一条 FMA，Tensor Core 的吞吐高一个数量级。
+
+Tensor Core 的代价是数据布局和精度。输入要按特定格式排布，线程要协作把矩阵块送进寄存器，边界和转置要处理。cuBLAS、CUTLASS 和深度学习框架把这些细节封装起来，普通用户不用手写，但要知道它存在。
+
+矩阵乘的 Roofline 在第 10 章讲过。Tensor Core 把峰值算力提高，拐点右移，同样的矩阵乘更容易变成算力受限。如果数据供不上，Tensor Core 也会空转。
+
+## 6 性能分析：看 stall 原因
+
+GPU 性能分析工具能给出比 occupancy 更细的指标。
+
+- warp stall reason。warp 在等什么，内存、依赖、屏障、指令取指、执行单元。
+- memory throughput。全局内存、共享内存、L2 的带宽利用率。
+- compute throughput。FMA、Tensor Core、特殊功能单元的利用率。
+- occupancy。理论 occupancy 和实际 occupancy。
+- 分支效率。warp 里有效线程比例。
+
+NVIDIA 用 Nsight Compute，AMD 用 Radeon GPU Profiler。没有工具时，可以用课程里的模拟器理解机制，再用 roofline 判断算力还是带宽受限。
+
+## 7 动手：合并访问模拟器
+
+新建 `coalescing.py`。
+
+```python
+def sectors(addrs, sector=32):
+    return len({a // sector for a in addrs})
+
+for stride in (1, 2, 32):
+    addrs = [i * stride * 4 for i in range(32)]
+    n = sectors(addrs)
+    useful = 32 * 4
+    transferred = n * 32
+    print(f"stride={stride:2d} sectors={n:2d} "
+          f"useful={useful}B transferred={transferred}B "
+          f"efficiency={useful / transferred:.2f}")
+```
+
+预期输出。
+
+```text
+stride= 1 sectors= 4 useful=128B transferred=128B efficiency=1.00
+stride= 2 sectors= 8 useful=128B transferred=256B efficiency=0.50
+stride=32 sectors=32 useful=128B transferred=1024B efficiency=0.12
+```
+
+`stride=1` 时 32 个线程读连续的 128 字节，正好 4 个 sector，效率 100%。`stride=2` 时间隔一个元素，地址覆盖 256 字节，效率 50%。`stride=32` 时每个线程相隔 128 字节，32 个 sector，效率 12.5%。
+
+这个模型只算 sector 数，不算 L2 缓存命中和延迟。它足以说明一件事。**同样的 32 个线程，访问模式不同，内存事务数可以差 8 倍。**
+
+## 8 应用场景：训练、推理和图像处理
+
+训练。大矩阵乘、卷积和注意力都能映射到 Tensor Core。batch 大、矩阵形状整齐时，Tensor Core 利用率高；batch 小、形状不规则时，普通 FMA 和内存带宽更关键。
+
+推理。低精度、低延迟、小 batch。GPU 的 Tensor Core 和量化指令能提高吞吐，但 decode 阶段算术强度低，往往受 HBM 带宽限制。
+
+图像处理。每个像素独立，适合 SIMT。合并访问和共享内存 tile 决定卷积和滤波的效率。手机上的 GPU 还要和 ISP、NPU 分工，不能只看峰值。
+
+## 9 练习
+
+1. 用 `coalescing.py` 算 `stride=4` 和 `stride=8` 的 sector 数和效率。解释为什么效率不是线性下降。
+2. 一个 warp 的 32 个线程访问 `smem[tid * 32]`，共享内存 32 个 bank。算 bank 冲突路数，给出一种消除冲突的索引映射。
+3. 解释 occupancy 和 IPC 的区别。为什么 occupancy 100% 的 kernel 可能 IPC 很低。
+
+### 成果物
+
+- `coalescing.py`，能跑出三种 stride 的 sector 数和效率。
+- 一张表，记录 stride、sector 数、传输字节、效率。
+- 一段 200 字以内的解释，说明合并访问和 bank 冲突的区别。
+
+## 10 下一章的问题
+
+CPU、缓存、RISC-V 和 GPU 的微结构都拆完了。现在把工具合起来，做一次真正的 CPU/GPU 性能实验。下一章是综合实践，四条实验线，一份可复现的报告。
+
+> 对应原书第 4 章 4.3 到 4.7 节。SM 数量、warp 大小和 Tensor Core 形状随产品代际变化，课程取结构性概念，不把某一代规格当通用规律。

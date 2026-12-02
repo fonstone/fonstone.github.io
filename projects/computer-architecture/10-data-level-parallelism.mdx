@@ -1,0 +1,271 @@
+---
+title: "向量、SIMD 与 GPU"
+description: "从向量寄存器、SIMD 打包和 GPU 的 SIMT 出发，用 Roofline 判断一个 kernel 是算力受限还是带宽受限。"
+date: "2026-12-02"
+order: 10
+tags: ["向量", "SIMD", "GPU", "SIMT", "Roofline", "算术强度"]
+est_time: "80 分钟"
+---
+
+## 1 GPU 峰值很高，为什么只跑出十分之一
+
+一张 GPU 标称 100 TFLOP/s，一个矩阵乘只跑出 10 TFLOP/s，利用率 10%。这不一定是代码写得差。可能数据搬得不够快，可能线程不够多，可能分支发散，可能访存没有合并。
+
+CPU 也一样。一段标量循环，编译器没有向量化，一次只处理一个 `float`，而 SIMD 单元一次能处理 8 个。峰值差 8 倍，实际可能只差 2 倍，因为内存带宽先到顶。
+
+**数据级并行不是「核多就快」，而是把同一个操作套到很多数据上，同时保证数据供得上。** 这一章先看向量和 SIMD，再进入 GPU 的 SIMT，最后用 Roofline 给一个判断瓶颈的尺子。
+
+## 2 向量：一条指令处理一组数据
+
+标量代码。
+
+```c
+for (int i = 0; i < n; i++) {
+    y[i] = a * x[i] + y[i];
+}
+```
+
+向量代码。
+
+```asm
+vsetvli t0, a0, e64, m1
+vle64.v v0, (a1)       # 读 x
+vle64.v v1, (a2)       # 读 y
+vfmadd.vv v1, v0, v2   # y = a*x + y
+vse64.v v1, (a2)       # 写 y
+```
+
+一条向量指令处理一组元素。`vsetvli` 设置向量长度和元素宽度，`vle64.v` 读一个向量寄存器，`vfmadd.vv` 做融合乘加。向量长度可以是 4、8、16 或更多，取决于实现。
+
+### 2.1 向量长度和 lane
+
+向量寄存器有一段固定的物理宽度，比如 512 位。元素是 64 位时，一个寄存器装 8 个元素；元素是 32 位时，装 16 个。这个物理宽度分成多个 lane，每个 lane 每个周期处理一个元素。
+
+如果循环长度不是 lane 数的整数倍，要用向量长度寄存器或尾处理。RISC-V 的 `vsetvli` 可以设置当前向量长度，硬件用掩码或分段处理剩下的元素。
+
+### 2.2 stride、gather 和 scatter
+
+数组连续时，向量 load 一次读一块。如果访问有步长，比如二维数组的列，地址不连续。向量架构提供 stride load，用一个固定步长读元素。稀疏矩阵的非零元素地址不规则，要用 gather/scatter，按索引列表读或写。
+
+gather/scatter 比连续 load 慢，因为它要访问多个不连续的地址。GPU 的全局内存也有类似问题，叫 memory coalescing。第 10.3 节会展开。
+
+### 2.3 chaining
+
+向量指令之间可以 chaining。第一条向量指令的结果还没写回，第二条就能用它的部分结果，像流水线一样重叠。这样向量加法、乘法、写回可以接起来，不用等整条向量指令完成。
+
+## 3 SIMD：在通用 CPU 里打包
+
+SIMD 是向量思想在通用 CPU 里的实现。x86 的 SSE、AVX、AVX-512，ARM 的 NEON、SVE，RISC-V 的 V 扩展，都是 SIMD。
+
+| 扩展 | 典型宽度 | 单次 float 数 | 单次 int32 数 |
+| --- | --- | --- | --- |
+| SSE | 128 位 | 4 | 4 |
+| AVX2 | 256 位 | 8 | 8 |
+| AVX-512 | 512 位 | 16 | 16 |
+| NEON | 128 位 | 4 | 4 |
+| SVE | 128 到 2048 位 | 可变 | 可变 |
+
+编译器可以自动向量化，也可以用手写 intrinsic。自动向量化要求循环没有依赖、对齐、边界可处理。一个 `for` 循环里有 `if`、指针别名或非连续访问，编译器可能放弃向量化。
+
+```c
+void add(float *a, float *b, float *c, int n) {
+    for (int i = 0; i < n; i++) {
+        c[i] = a[i] + b[i];
+    }
+}
+```
+
+`gcc -O3 -march=native` 可能生成 AVX 指令，一次加 8 个 `float`。如果 `n` 不是 8 的倍数，还要处理尾部。编译器可能生成一个标量尾循环，或者用掩码。
+
+## 4 GPU：用很多线程隐藏延迟
+
+GPU 和 CPU 的设计目标不同。CPU 用大缓存、乱序执行和分支预测降低单线程延迟。GPU 用大量线程和 SIMT 提高吞吐，把延迟藏在别的 warp 里。
+
+### 4.1 SIMT 和 warp
+
+GPU 把线程分成 warp，NVIDIA 的 warp 通常是 32 个线程。同一个 warp 的线程执行同一条指令，但操作不同的数据。这就是 SIMT，单指令多线程。
+
+<MermaidDiagram chart={`flowchart TB
+    subgraph CPU["CPU"]
+        C0["大缓存"]
+        C1["乱序执行"]
+        C2["少量线程"]
+        C3["低延迟"]
+    end
+    subgraph GPU["GPU"]
+        G0["小缓存 / 共享内存"]
+        G1["大量 warp"]
+        G2["SIMT 执行"]
+        G3["高吞吐"]
+    end
+    C2 --> C3
+    G1 --> G3
+`} />
+
+这张图要看出，CPU 和 GPU 都在做并行，但方向不同。CPU 把单线程做快，GPU 把很多线程的吞吐做高。GPU 的每个线程比 CPU 线程简单，寄存器多、缓存小，靠并发隐藏延迟。
+
+### 4.2 分支发散
+
+一个 warp 里的 32 个线程走同一个分支时，没问题。如果 16 个走 `if`，16 个走 `else`，warp 要串行执行两条路径，每条路径只有一半线程有效。这叫分支发散。
+
+```c
+if (x[i] > 0) {
+    y[i] = x[i] * 2;
+} else {
+    y[i] = x[i] - 1;
+}
+```
+
+如果 `x` 的符号随机，warp 里两条路径都走，效率减半。数据排列如果能让同一个 warp 的线程走同一路径，效率就高。这是 GPU 编程里数据布局重要的原因之一。
+
+<MermaidDiagram chart={`sequenceDiagram
+    participant W as Warp 32 线程
+    participant A as 路径 A
+    participant B as 路径 B
+    W->>A: 16 个线程执行 if
+    Note over A: 另外 16 个线程等待
+    A-->>W: 路径 A 完成
+    W->>B: 16 个线程执行 else
+    Note over B: 前 16 个线程等待
+    B-->>W: 路径 B 完成
+    Note over W: 总时间接近两条路径之和
+`} />
+
+这张图要看出，分支发散不是「线程切换」，而是同一个 warp 串行走两条路径。路径越多，有效利用率越低。
+
+### 4.3 内存合并
+
+GPU 的全局内存带宽很高，但要求同一个 warp 的线程访问连续的地址。32 个线程读 32 个连续的 `float`，一次事务就能完成。如果每个线程读相隔 1024 字节的地址，就要 32 次事务，带宽利用率降到 1/32。
+
+```c
+// 合并访问
+y[tid] = x[tid];
+
+// 跨步访问，效率低
+y[tid] = x[tid * 32];
+```
+
+矩阵转置、卷积和稀疏矩阵都要注意访问模式。共享内存可以做 tile 转置，把跨步访问变成连续访问。第 13 章的 TPU 用片上缓冲做类似的事。
+
+### 4.4 occupancy
+
+occupancy 是一个 SM 上活跃 warp 数占最大 warp 数的比例。occupancy 高， latency hiding 的机会多；但 occupancy 不是越高越好，寄存器用量、共享内存和线程块大小都会限制它。一个 kernel 用满寄存器，occupancy 可能只有 25%，但每个线程的计算密度高，性能反而更好。
+
+## 5 Roofline：算力和带宽谁先到顶
+
+一个 kernel 的算术强度。
+
+```text
+I = 浮点运算量 F ÷ 读写字节数 B
+```
+
+机器的拐点。
+
+```text
+I* = 峰值算力 P ÷ 峰值带宽 BW
+```
+
+`I < I*` 时，带宽先到顶，kernel 是带宽受限。`I > I*` 时，算力先到顶，kernel 是算力受限。实际时间下界是 `max(F ÷ P, B ÷ BW)`。
+
+<MermaidDiagram chart={`flowchart LR
+    A["kernel"] --> B["算 F 和 B"]
+    B --> C["算术强度 I = F / B"]
+    C --> D{"I 与 I* 比较"}
+    D -->|"I < I*"| E["带宽受限<br/>优化数据复用和合并访问"]
+    D -->|"I > I*"| F["算力受限<br/>优化指令和并行度"]
+    E --> G["时间下界 = B / BW"]
+    F --> H["时间下界 = F / P"]
+`} />
+
+这张图是第 15 章性能体检的核心工具。看到一个新 kernel，先算 `I`，再和机器的 `I*` 比，不要凭感觉说「算力不够」。
+
+### 5.1 一个矩阵乘的例子
+
+1024×1024 的 `float` 矩阵乘，浮点运算量约 `2 × 1024^3 = 2.147 GFLOP`。如果只算读三个矩阵一次，字节数约 `3 × 1024^2 × 4 = 12.58 MB`，算术强度约 171 FLOP/byte。
+
+一台 CPU 峰值 100 GFLOP/s、带宽 20 GB/s，拐点是 5 FLOP/byte，矩阵乘远在算力受限区。一台 GPU 峰值 10 TFLOP/s、带宽 1 TB/s，拐点是 10 FLOP/byte，仍然算力受限。
+
+如果是矩阵向量乘 `y = A × x`，`A` 是 4096×4096，运算量约 33.5 MFLOP，字节数约 67 MB，算术强度约 0.5 FLOP/byte。两种机器都是带宽受限。**同一个程序，换个形状，瓶颈就换了。**
+
+## 6 动手：向量化计时与 Roofline
+
+新建 `roofline.py`。
+
+```python
+import time
+
+def roofline(n, peak_gflops, bw_gbs, elem=4):
+    flops = 2 * n ** 3
+    bytes_ = 3 * n * n * elem
+    intensity = flops / bytes_
+    ridge = peak_gflops * 1e9 / (bw_gbs * 1e9)
+    compute_t = flops / (peak_gflops * 1e9)
+    memory_t = bytes_ / (bw_gbs * 1e9)
+    bound = "compute" if intensity > ridge else "memory"
+    return intensity, ridge, compute_t, memory_t, bound
+
+for n in (256, 1024, 4096):
+    i, r, ct, mt, b = roofline(n, 100, 20)
+    print(f"n={n:4d} I={i:8.2f} ridge={r:5.1f} "
+          f"T_compute={ct*1e3:8.3f} ms T_mem={mt*1e3:8.3f} ms {b}")
+
+n = 2_000_000
+a = [float(i) for i in range(n)]
+b = [float(i) for i in range(n)]
+
+t0 = time.perf_counter()
+c = [a[i] + b[i] for i in range(n)]
+t1 = time.perf_counter()
+print(f"python loop {t1 - t0:.3f} s, checksum={sum(c[:10]):.1f}")
+```
+
+预期输出。
+
+```text
+n= 256 I=   42.67 ridge=  5.0 T_compute=   0.336 ms T_mem=   0.039 ms compute
+n=1024 I=  170.67 ridge=  5.0 T_compute=  21.475 ms T_mem=   0.629 ms compute
+n=4096 I=  682.67 ridge=  5.0 T_compute=1374.390 ms T_mem=  10.066 ms compute
+python loop 0.180 s, checksum=90.0
+```
+
+矩阵乘的算术强度随 `n` 线性增长，因为 `F` 按 `n^3` 增长，`B` 按 `n^2` 增长。`n` 越大，越容易进入算力受限区。时间下界也随 `n` 增大。`T_compute` 和 `T_mem` 的单位是秒，输出乘了 1000 变成毫秒。Python 循环的耗时随机器变化，你跑出来的数字不同是正常的，记录自己的基线即可。
+
+如果装了 NumPy，再加一段。
+
+```python
+import numpy as np, time
+a = np.arange(n, dtype=np.float64)
+b = np.arange(n, dtype=np.float64)
+t0 = time.perf_counter()
+c = a + b
+t1 = time.perf_counter()
+print(f"numpy {t1 - t0:.4f} s, checksum={c[:10].sum():.1f}")
+```
+
+NumPy 会用 SIMD 和连续内存，通常比 Python 循环快几十倍。具体倍数取决于机器、数组大小和 NumPy 版本，不要背一个固定数字。
+
+## 7 应用场景：图像、矩阵乘和推理
+
+图像处理。每个像素做同样的颜色变换、卷积或滤波，天然适合 SIMD 和 GPU。一个 4K 图像的每个像素独立，GPU 可以把几百万像素分给几万个线程。
+
+矩阵乘。深度学习的核心是矩阵乘和卷积。GPU 用 tensor core 做 4×4 或 16×16 的矩阵块，CPU 用 AVX 做 8 个 float 的乘加。第 13 章的 TPU 用脉动阵列做 256×256 的矩阵块。
+
+推理。batch 小的时候，矩阵乘退化成矩阵向量乘，算术强度低，带宽受限。batch 大时，算术强度提高，算力受限。这就是第 8 章 batching 优化背后的体系结构原因。
+
+## 8 练习
+
+1. 一个 2048×2048 的 `float` 矩阵乘，算 `F`、`B` 和算术强度。峰值 200 GFLOP/s、带宽 50 GB/s 的机器，拐点是多少，瓶颈在哪。
+2. 用 `roofline.py` 算 `n=512` 和 `n=2048` 的 `T_compute`、`T_mem`，比较哪个增长更快。
+3. 一个 GPU kernel 每个 warp 的 32 个线程访问相隔 128 字节的地址，每次事务 32 字节。算一次 warp 访问要多少次事务，带宽利用率是多少。
+
+### 成果物
+
+- `roofline.py`，能跑出矩阵乘的强度、拐点和瓶颈判断。
+- 一张表，记录 `n`、`F`、`B`、`I`、`I*`、瓶颈。
+- 一段 NumPy 与 Python 循环的计时记录，标清数组大小和机器。
+
+## 9 下一章的问题
+
+数据级并行让一条指令处理很多数据，但线程之间不共享状态。如果多个线程要读写同一份数据，缓存和内存就会不一致。下一章进入线程级并行，看多核怎么保证一致性，以及伪共享为什么会让两个核互相拖慢。
+
+> 对应原书第 4 章 4.1 到 4.5 节。Roofline 数字是教学参数，实际机器的峰值和带宽以规格书为准。

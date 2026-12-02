@@ -58,6 +58,13 @@ export type HubMeta = {
 
 export const COURSE_HUBS: HubMeta[] = [
   {
+    slug: "computer-systems",
+    title: "计算机体系结构",
+    description:
+      "从程序到芯片，理解指令、流水线、缓存、多核与专用加速器如何共同决定性能。",
+    courseSlugs: ["computer-architecture"],
+  },
+  {
     slug: "ai",
     title: "AI Infra & Agent",
     description:
@@ -81,6 +88,40 @@ export const COURSE_HUBS: HubMeta[] = [
 ];
 
 export const COURSES: CourseMeta[] = [
+  {
+    slug: "computer-architecture",
+    title: "计算机体系结构：从程序到芯片",
+    shortTitle: "计算机体系结构",
+    description:
+      "从一行 C 代码出发，先建立性能、指令集、流水线和缓存的坐标系，再深入 RISC-V 特权级、CPU 乱序微结构、缓存一致性与 NUMA、GPU SM 与 Tensor Core，最后用模拟器和 perf 完成 CPU/GPU 性能实验。",
+    hub: "computer-systems",
+    track: "architecture",
+    level: "入门",
+    prerequisites: [
+      "会写 C 或 Python 任一语言，能读懂循环、数组和函数",
+      "了解二进制、字节和基本逻辑运算",
+      "用过 Linux 或 WSL2 命令行",
+    ],
+    outcomes: [
+      "能用 CPU 时间公式和 Amdahl 定律判断程序瓶颈",
+      "能画出一条指令在五级流水线中的时序，解释冒险、转发和停顿",
+      "能写出缓存模拟器，用 AMAT 和命中率解释程序快慢",
+      "能写一个 RV32I 子集模拟器，解释特权级、陷阱和 Sv39 页表",
+      "能解释乱序 CPU 的前端、ROB、发射队列和访存队列如何共同决定 IPC",
+      "能解释 MESI/MOESI、NUMA 和 GPU warp 调度对多核与 GPU 性能的影响",
+      "能完成一份基于 perf stat 与 Roofline 的 CPU/GPU 性能实验报告",
+    ],
+    relatedArticles: [
+      "os/modern-cpu-performance-analysis",
+      "os/latency-critical-code-cache-optimization",
+      "os/memory-models-store-buffer-invalidate-queue",
+      "os/ai-era-heterogeneous-os",
+      "ai/ai-infra-fullstack-architecture-2026",
+    ],
+    icon: "cpu",
+    accent: "bg-indigo-100 dark:bg-indigo-500/15",
+    iconColor: "text-indigo-500 dark:text-indigo-300",
+  },
   {
     slug: "ai-infra",
     title: "AI Infra：从算账到 vLLM 调优",

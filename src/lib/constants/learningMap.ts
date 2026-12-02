@@ -21,6 +21,21 @@ export type LearningTrack = {
 
 export const LEARNING_TRACKS: LearningTrack[] = [
   {
+    id: "architecture",
+    step: "00",
+    name: "计算机体系结构",
+    subtitle: "Architecture",
+    description:
+      "从一行 C 代码追到指令、流水线、缓存和多核，再深入 RISC-V、CPU 与 GPU 微结构，先建立性能的底层坐标系，再进入启动链、内核和异构计算。",
+    articleKeys: [
+      "os/modern-cpu-performance-analysis",
+      "os/latency-critical-code-cache-optimization",
+      "os/memory-models-store-buffer-invalidate-queue",
+    ],
+    courseSlugs: ["computer-architecture"],
+    accent: "from-indigo-500 to-blue-600",
+  },
+  {
     id: "bsp",
     step: "01",
     name: "系统启动与 BSP",

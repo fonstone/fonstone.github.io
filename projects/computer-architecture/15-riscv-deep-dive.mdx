@@ -1,0 +1,298 @@
+---
+title: "RISC-V 深入：特权级、异常与扩展"
+description: "从 RV32I 编码走到 M/S/U 特权级、CSR、陷阱、Sv39 页表和工具链，用一个 RV32I 子集模拟器把指令真正执行起来。"
+date: "2026-12-03"
+order: 15
+tags: ["RISC-V", "特权级", "CSR", "Sv39", "压缩指令", "ABI"]
+est_time: "90 分钟"
+---
+
+## 1 会读 add 和 lw，还跑不起一个系统
+
+第 3 章能解码 `add`、`addi`、`lw`、`sw`、`beq`，这只能读懂一个函数。真实机器启动时，第一条指令在 M 模式，OpenSBI 把环境准备好，跳到 S 模式的 Linux，Linux 再切到 U 模式跑应用。一次非法访问要从 U 模式穿到 S 模式，再决定是否交给 M 模式。
+
+这条路径涉及三样第 3 章没展开的东西。特权级，决定谁能执行哪条指令。控制和状态寄存器，保存陷阱原因和返回地址。地址翻译，把虚拟地址变成物理地址。**RISC-V 不只是一套整数指令，它是一份从复位到用户态都能落地的合同。**
+
+这一章把合同的后半部分拆开，再用一个 RV32I 子集模拟器把几条指令真正跑一遍。
+
+## 2 从 RV32I 到 RV64GC
+
+RISC-V 用字母表示扩展，基础是 I，其他按需拼。
+
+| 扩展 | 内容 | 典型用途 |
+| --- | --- | --- |
+| I | 基础整数指令，32 或 64 位 | 所有处理器 |
+| M | 乘法和除法 | 通用 CPU |
+| A | 原子指令，LR/SC 和 AMO | 多核、锁 |
+| F / D | 单精度 / 双精度浮点 | 科学计算、AI |
+| C | 16 位压缩指令 | 减少代码体积 |
+| V | 向量指令 | HPC、AI |
+| B | 位操作 | 加密、编解码 |
+| H | 虚拟化 | Hypervisor |
+
+`RV64GC` 是常见的组合，64 位基础整数加 M、A、F、D、C。`G` 不是单独扩展，它代表 IMAFD 加一些系统指令。手机、服务器和开发板可能选不同组合，但基础编码和特权模型一致。
+
+### 2.1 寄存器与 ABI
+
+RISC-V 有 32 个通用整数寄存器，`x0` 恒为 0。ABI 给它们起了名字，编译器按名字分配。
+
+| 寄存器 | ABI 名 | 用途 | 调用者保存 |
+| --- | --- | --- | --- |
+| x0 | zero | 常量 0 | 不适用 |
+| x1 | ra | 返回地址 | 是 |
+| x2 | sp | 栈指针 | 否 |
+| x3 | gp | 全局指针 | 不适用 |
+| x4 | tp | 线程指针 | 不适用 |
+| x5-x7 | t0-t2 | 临时寄存器 | 是 |
+| x8 | s0/fp | 保存寄存器 / 帧指针 | 否 |
+| x9 | s1 | 保存寄存器 | 否 |
+| x10-x17 | a0-a7 | 参数和返回值 | 是 |
+| x18-x27 | s2-s11 | 保存寄存器 | 否 |
+| x28-x31 | t3-t6 | 临时寄存器 | 是 |
+
+调用者保存的意思是，函数调用后这些寄存器可能被改，调用者要自己保存。被调用者保存的寄存器，函数用完要恢复。ABI 不是硬件规定，但编译器和操作系统都依赖它，换一套 ABI 就不能混链。
+
+## 3 编码：立即数为什么被拆开
+
+RISC-V 的 32 位指令分六种格式。第 3 章给过字段表，这里看一个容易错的点，立即数为什么分散在不同位置。
+
+<MermaidDiagram chart={`flowchart TB
+    W["32 位指令"] --> R["R 型<br/>寄存器-寄存器"]
+    W --> I["I 型<br/>立即数、load、jalr"]
+    W --> S["S 型<br/>store"]
+    W --> B["B 型<br/>条件分支"]
+    W --> U["U 型<br/>高位立即数"]
+    W --> J["J 型<br/>jal"]
+    R --> D["译码器按 opcode 选格式"]
+    I --> D
+    S --> D
+    B --> D
+    U --> D
+    J --> D
+    D --> X["读寄存器、算立即数、生成控制信号"]
+`} />
+
+B 型和 J 型的立即数最低位隐含为 0。指令地址至少 2 字节对齐，分支和跳转目标也是 2 字节对齐，所以最低位不用存。B 型把 `imm[12:1]` 拆成四段，J 型把 `imm[20:1]` 拆成四段。这样源寄存器字段可以固定在相同位置，译码器不用先判断格式再找 `rs1`、`rs2`。
+
+一个 B 型例子，`beq x1, x2, 8` 的编码是 `0x00208463`。把立即数拼回来。
+
+```text
+imm[12]   = bit31       = 0
+imm[10:5] = bit30:25    = 0
+imm[4:1]  = bit11:8     = 4
+imm[11]   = bit7        = 0
+imm = 0b000000001000 = 8
+```
+
+C 扩展把常用指令压缩成 16 位。`c.addi`、`c.lw`、`c.sw`、`c.j` 这些指令用更短的编码表示同样的操作，代码体积能降三成左右。压缩指令让指令长度变成 16 或 32 位，取指和译码要处理边界，但回报是更高的指令缓存命中率。
+
+## 4 特权级、CSR 和陷阱
+
+RISC-V 至少有三个特权级。M 模式最高，S 模式给操作系统，U 模式给应用。H 扩展再加虚拟化模式，这里不展开。
+
+| 模式 | 能做什么 | 典型代码 |
+| --- | --- | --- |
+| M | 访问所有 CSR，配置物理内存保护，处理最高级陷阱 | 复位代码、OpenSBI |
+| S | 管理页表、处理系统调用和页错误 | Linux 内核 |
+| U | 运行应用，不能直接访问特权 CSR | 用户程序 |
+
+特权级切换靠陷阱和返回指令。陷阱可以是异常，比如非法指令、页错误、`ecall`，也可以是中断，比如定时器、外部设备。发生时，硬件做四件事。
+
+1. 把当前 PC 保存到 `mepc` 或 `sepc`。
+2. 把原因写到 `mcause` 或 `scause`。
+3. 把当前特权级和中断使能状态保存到 `mstatus`。
+4. 跳到 `mtvec` 或 `stvec` 指向的陷阱处理程序。
+
+<MermaidDiagram chart={`sequenceDiagram
+    participant U as U 模式
+    participant S as S 模式
+    participant M as M 模式
+    U->>S: ecall 或页错误
+    S->>S: sepc = PC，scause = 原因
+    S->>S: 跳转 stvec，保存现场
+    alt S 模式能处理
+        S->>U: sret 返回
+    else 需要 M 模式
+        S->>M: 转发到 mtvec
+        M->>M: mepc = PC，mcause = 原因
+        M->>S: mret 返回
+    end
+`} />
+
+`mret` 和 `sret` 从陷阱返回。它们恢复 `mstatus` 里的特权级和中断使能，把 PC 设回 `mepc` 或 `sepc`。如果返回地址或特权级设错，程序会跳到错误的地方，甚至提权失败。
+
+### 4.1 关键 CSR
+
+| CSR | 作用 |
+| --- | --- |
+| mstatus | 全局中断使能、 previous privilege、浮点状态 |
+| mtvec / stvec | 陷阱处理程序入口 |
+| mepc / sepc | 陷阱返回地址 |
+| mcause / scause | 陷阱原因 |
+| mie / mip | 中断使能和挂起 |
+| medeleg / mideleg | 把异常/中断委托给 S 模式 |
+| satp | S 模式的页表根地址和模式 |
+| mhartid | 当前 hart 的编号 |
+
+`medeleg` 和 `mideleg` 是虚拟化和操作系统设计的关键。M 模式可以把页错误、系统调用和定时器中断委托给 S 模式，自己只处理真正需要机器级权限的事件。这样 Linux 不用每次系统调用都穿过 M 模式，上下文切换更快。
+
+## 5 Sv39：三级页表怎么走
+
+RV64 的 S 模式常用 Sv39。虚拟地址 39 位，页大小 4 KiB，页表三级，每级 9 位索引，剩下 12 位是页内偏移。
+
+<MermaidDiagram chart={`flowchart TB
+    VA["39 位虚拟地址"] --> V2["VPN[2] 9 位"]
+    VA --> V1["VPN[1] 9 位"]
+    VA --> V0["VPN[0] 9 位"]
+    VA --> OFF["offset 12 位"]
+    SATP["satp 根页表 PPN"] --> L2["二级页表"]
+    V2 --> L2
+    L2 --> L1["一级页表"]
+    V1 --> L1
+    L1 --> L0["零级页表"]
+    V0 --> L0
+    L0 --> PTE["PTE<br/>PPN + 权限位"]
+    PTE --> PA["物理地址"]
+    OFF --> PA
+`} />
+
+每个页表项 8 字节，包含物理页号、有效位 V、读 R、写 W、执行 X、用户 U、全局 G、访问 A、脏 D。页表遍历从 `satp` 的根页表开始，用 `VPN[2]` 找二级表项，再用 `VPN[1]` 找一级表项，最后用 `VPN[0]` 找零级表项。任何一级无效，都会触发页错误。
+
+大页可以缩短遍历。二级表项如果指向 1 GiB 大页，遍历在第二级结束；一级表项如果指向 2 MiB 大页，遍历在第一级结束。大页减少 TLB 缺失，但增加内部碎片。
+
+`satp` 还包含 ASID，地址空间标识。切换进程时，如果 ASID 不同，TLB 可以保留旧表项，不用全部清空。这个机制和第 9 章的 TLB 是同一套思路，只是 RISC-V 把字段写进了 CSR。
+
+## 6 工具链：从 C 到 ELF
+
+写 RISC-V 代码不一定要有开发板。工具链和模拟器就能跑。
+
+```bash
+riscv64-unknown-elf-gcc -march=rv64gc -mabi=lp64d -O2 -c sum.c -o sum.o
+riscv64-unknown-elf-objdump -d sum.o
+riscv64-unknown-elf-readelf -h sum.o
+```
+
+`-march` 选指令集扩展，`-mabi` 选 ABI。`objdump -d` 反汇编，`readelf -h` 看 ELF 头，`readelf -S` 看段表。你可以看到 `.text` 的起始地址、函数序言里怎么保存 `ra` 和 `s0`、循环怎么用 `addi` 和 `bne` 组成。
+
+如果没有 RISC-V 工具链，用 Compiler Explorer 选 RISC-V GCC，或者用 QEMU 的 `virt` 机器跑一个裸机程序。工具链不是理解指令集的前提，但它是把指令集带回真实代码的桥。
+
+## 7 动手：RV32I 子集模拟器
+
+新建 `rv32_sim.py`。它只实现 `addi`、`add`、`sub`、`lw`、`sw`、`beq`、`jal`、`ecall`，足够跑一个小程序。
+
+```python
+REGS = [0] * 32
+MEM = {}
+PC = 0
+
+def sext(x, bits):
+    sign = 1 << (bits - 1)
+    return (x & (sign - 1)) - (x & sign)
+
+def step():
+    global PC
+    ins = MEM.get(PC, 0)
+    opcode = ins & 0x7F
+    rd = (ins >> 7) & 0x1F
+    rs1 = (ins >> 15) & 0x1F
+    rs2 = (ins >> 20) & 0x1F
+    funct3 = (ins >> 12) & 0x7
+
+    if opcode == 0x13:                      # addi
+        imm = sext(ins >> 20, 12)
+        REGS[rd] = (REGS[rs1] + imm) & 0xFFFFFFFF
+        PC += 4
+    elif opcode == 0x33:                    # add / sub
+        f7 = ins >> 25
+        if f7 == 0:
+            REGS[rd] = (REGS[rs1] + REGS[rs2]) & 0xFFFFFFFF
+        elif f7 == 0x20:
+            REGS[rd] = (REGS[rs1] - REGS[rs2]) & 0xFFFFFFFF
+        else:
+            raise ValueError(f"unsupported R-type funct7={f7:#x}")
+        PC += 4
+    elif opcode == 0x03 and funct3 == 2:    # lw
+        addr = (REGS[rs1] + sext(ins >> 20, 12)) & 0xFFFFFFFF
+        REGS[rd] = MEM.get(addr, 0)
+        PC += 4
+    elif opcode == 0x23 and funct3 == 2:    # sw
+        imm = sext(((ins >> 25) << 5) | ((ins >> 7) & 0x1F), 12)
+        addr = (REGS[rs1] + imm) & 0xFFFFFFFF
+        MEM[addr] = REGS[rs2] & 0xFFFFFFFF
+        PC += 4
+    elif opcode == 0x63 and funct3 == 0:    # beq
+        imm = ((ins >> 31) & 1) << 12
+        imm |= ((ins >> 25) & 0x3F) << 5
+        imm |= ((ins >> 8) & 0xF) << 1
+        imm |= ((ins >> 7) & 1) << 11
+        imm = sext(imm, 13)
+        PC = PC + imm if REGS[rs1] == REGS[rs2] else PC + 4
+    elif opcode == 0x6F:                    # jal
+        imm = ((ins >> 31) & 1) << 20
+        imm |= ((ins >> 12) & 0xFF) << 12
+        imm |= ((ins >> 20) & 1) << 11
+        imm |= ((ins >> 21) & 0x3FF) << 1
+        imm = sext(imm, 21)
+        REGS[rd] = PC + 4
+        PC += imm
+    elif opcode == 0x73:                    # ecall
+        return False
+    else:
+        raise ValueError(f"unsupported opcode={opcode:#x}")
+
+    REGS[0] = 0
+    return True
+
+program = [
+    0x00500093,  # addi x1, x0, 5
+    0x00700113,  # addi x2, x0, 7
+    0x002081B3,  # add  x3, x1, x2
+    0x00302023,  # sw   x3, 0(x0)
+    0x00002203,  # lw   x4, 0(x0)
+    0x00000073,  # ecall
+]
+
+for i, word in enumerate(program):
+    MEM[i * 4] = word
+
+while step():
+    pass
+
+print(f"x1={REGS[1]} x2={REGS[2]} x3={REGS[3]} x4={REGS[4]} mem[0]={MEM[0]}")
+```
+
+预期输出。
+
+```text
+x1=5 x2=7 x3=12 x4=12 mem[0]=12
+```
+
+这个模拟器没有流水线、缓存和页表，只按 ISA 语义逐条执行。它的价值是让你确认「指令编码、寄存器、内存、PC」四件事怎么对上。你可以加 `slti`、`bne`、`jalr`，或者加一个简单的 `csrrw`，看 CSR 怎么读写。
+
+## 8 应用场景：启动、内核、模拟器和软核
+
+启动。复位后第一条指令在 M 模式，初始化时钟、内存和串口，加载 OpenSBI，再跳到 S 模式的 Linux。没有特权级和 CSR，启动链就接不起来。
+
+内核。Linux 用 `satp` 建页表，用 `stvec` 接系统调用和页错误，用 `sret` 返回用户态。一次 `read` 系统调用要经过 U 到 S 的陷阱、保存现场、处理、返回。
+
+模拟器。QEMU、Spike 和课程里的 `rv32_sim.py` 都在做同一件事，取指、译码、执行、更新状态。区别是模拟器还要处理异常、中断、设备和时序。
+
+软核。FPGA 上的 RISC-V 软核可以按需裁剪扩展，加自定义指令做加密、图像或神经网络。特权级和 CSR 是软核能跑操作系统的最低要求。
+
+## 9 练习
+
+1. 解码 `0x00208463`，写出 `beq` 的 rs1、rs2 和立即数。再手算一条 `jal x1, -8` 的编码。
+2. 给 `rv32_sim.py` 加 `slti` 和 `bne`，用一个小循环计算 `1+2+...+10`，输出 55。
+3. 用 `objdump` 反汇编一个 C 函数，找出函数序言里保存 `ra` 和 `s0` 的指令，解释为什么需要保存它们。
+
+### 成果物
+
+- `rv32_sim.py`，能跑出预期输出。
+- 一张指令编码表，列出三道题里每条指令的字段和立即数。
+- 一段 200 字以内的解释，说明一次 `ecall` 从 U 模式到 S 模式要经过哪些 CSR。
+
+## 10 下一章的问题
+
+知道指令怎么执行，不等于知道 CPU 为什么快。同一个 RISC-V 合同，可以做成按序双发射，也可以做成六发射乱序。下一章进入 CPU 微结构，看前端怎么供指令、后端怎么重排、访存怎么猜。
+
+> 对应原书附录 A 的 2 到 9 节、附录 L 的地址翻译、第 2 章 2.4 节。特权级和 Sv39 以 RISC-V 特权规范为准，课程只取理解微结构需要的部分。

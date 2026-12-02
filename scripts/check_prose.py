@@ -278,6 +278,25 @@ LEFT_BRANCH_PATTERNS = (
     re.compile(r"(?:^|[。！？]\s*)(?:真正|最终|最后)让[^，。！？\n]{8,70}的，是"),
 )
 
+# 写作过程泄漏。标志句式见 docs/writing-guide.md “正文不写两类句子”。
+# 元叙述是作者点评自己写的句子，核对日志是作者查材料、对数字的动作。
+META_NARRATION_PATTERNS = (
+    re.compile(r"这句话[^。！？\n]{0,30}"),
+    re.compile(r"这段话[^。！？\n]{0,30}"),
+    re.compile(r"上面这段[^。！？\n]{0,30}"),
+    re.compile(r"这一段[^。！？\n]{0,30}"),
+    re.compile(r"[^。！？\n]{0,12}放回各自的位置"),
+    re.compile(r"[^。！？\n]{0,12}解释了为什么现代"),
+)
+
+VERIFICATION_LOG_PATTERNS = (
+    re.compile(r"放在一起核对"),
+    re.compile(r"把[^。！？\n]{2,20}和[^。！？\n]{2,20}核对"),
+    re.compile(r"对着[^。！？\n]{2,20}看一遍"),
+    re.compile(r"查过哪些库"),
+    re.compile(r"拿[^。！？\n]{2,20}对了一遍"),
+)
+
 METAPHOR_FIELDS = {
     "温度": ("降温", "升温", "冷却", "余温", "温度最高"),
     "生死战争": ("杀死", "死因", "枪响", "开火", "战场", "引爆", "弹药"),
@@ -367,6 +386,25 @@ def all_matches(text: str, patterns: tuple[re.Pattern[str], ...]):
     for pattern in patterns:
         matches.extend(pattern.finditer(text))
     return sorted(matches, key=lambda match: match.start())
+
+
+def _dedupe_overlaps(matches):
+    """重叠命中只留覆盖最长的一处，避免同句被多个模式重复计数。"""
+
+    kept = []
+    for match in sorted(matches, key=lambda item: (item.start(), -(item.end() - item.start()))):
+        if any(match.start() < last.end() for last in kept):
+            continue
+        kept.append(match)
+    return kept
+
+
+def writing_process_leaks(text: str):
+    """找出元叙述和核对日志，两类句子都属于写作过程，不进成稿。"""
+
+    meta = _dedupe_overlaps(all_matches(text, META_NARRATION_PATTERNS))
+    logs = _dedupe_overlaps(all_matches(text, VERIFICATION_LOG_PATTERNS))
+    return meta, logs
 
 
 def heavy_de_sentences(text: str):
@@ -797,6 +835,26 @@ def main() -> int:
             f"“{excerpt(match.group())}”。无来源声明先检索，找不到就改写或删除，绝不打标签。"
         )
 
+    meta_leaks, log_leaks = writing_process_leaks(prose)
+    if meta_leaks:
+        samples = "；".join(
+            f"第 {line_number(text, match.start())} 行“{excerpt(match.group(), 40)}”"
+            for match in meta_leaks[:4]
+        )
+        warnings.append(
+            f"元叙述 {len(meta_leaks)} 处，作者在点评自己写的句子。{samples}。"
+            "删掉以这句话、这段话、上面这段开头的句子，正文不会少信息。"
+        )
+    if log_leaks:
+        samples = "；".join(
+            f"第 {line_number(text, match.start())} 行“{excerpt(match.group(), 40)}”"
+            for match in log_leaks[:4]
+        )
+        warnings.append(
+            f"核对日志 {len(log_leaks)} 处，作者把查材料的动作写进正文。{samples}。"
+            "把核对后哪条判断成立写进正文，核对动作留在材料清单，不影响结论的口径差整句删。"
+        )
+
     overclaim_matches = non_overlapping_terms(prose, OVERCLAIM_WORDS)
     if overclaim_matches:
         samples = "、".join(dict.fromkeys(phrase for _, phrase in overclaim_matches))
@@ -892,8 +950,8 @@ def main() -> int:
         f"长前置成分 {len(left_branches)}，重定语句 {len(dense_de)}，"
         f"占位标记 {len(placeholder_matches)}，过度声称 {len(overclaim_matches)}，"
         f"状态混写段落 {len(state_mixes)}，泛化痛点 {len(generic_pain_matches)}，"
-        f"水平分层标签 {len(layer_label_matches)}，"
-        f"段内短句连打 {len(short_runs)}，句链缺口 {len(gaps)}"
+        f"水平分层标签 {len(layer_label_matches)}，元叙述 {len(meta_leaks)}，"
+        f"核对日志 {len(log_leaks)}，段内短句连打 {len(short_runs)}，句链缺口 {len(gaps)}"
     )
 
     if failures:

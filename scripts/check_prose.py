@@ -80,6 +80,23 @@ CONTEXT_JARGON = (
     "不丢",
 )
 
+# 写作流程术语。这些词是规范里的内部简称，说文章怎么写，本不该出现在成稿正文。
+# 其中不少有技术本义（量化的尺子、统计口径、网络骨架、函数钩子、技术蓝图），
+# 所以只警告，是否泄漏交人工按语境判断。替换表见 docs/writing-guide.md 第五节。
+CRAFT_TERMS = (
+    "尺子",
+    "口径",
+    "落地提醒",
+    "问题链",
+    "句链",
+    "术语链",
+    "主手法",
+    "写时红牌",
+    "材料清单",
+    "句链清单",
+    "收口标题",
+)
+
 LYRIC_WORDS = (
     "安放",
     "抵达",
@@ -690,6 +707,20 @@ def main() -> int:
         warnings.append(
             f"有 {len(context_jargon_matches)} 处词语需要结合语境判断。"
             f"第 {lines} 行出现 {samples}。本义准确时保留，用来抬价时改写。"
+        )
+
+    craft_matches = non_overlapping_terms(prose, CRAFT_TERMS)
+    if craft_matches:
+        samples = "、".join(dict.fromkeys(phrase for _, phrase in craft_matches))
+        lines = "、".join(
+            dict.fromkeys(
+                str(line_number(text, position)) for position, _ in craft_matches[:8]
+            )
+        )
+        warnings.append(
+            f"有 {len(craft_matches)} 处写作流程术语，第 {lines} 行出现 {samples}。"
+            "说文章怎么写就是泄漏，按 docs/writing-guide.md 第五节的替换表改写；"
+            "说技术本身怎么运作（量化的尺子、统计口径、网络骨架等）可保留。"
         )
 
     road_signs = all_matches(prose, ROAD_SIGN_PATTERNS)

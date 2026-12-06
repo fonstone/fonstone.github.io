@@ -1,0 +1,54 @@
+[
+  {
+    "id": "kla-1",
+    "sourceId": "kla",
+    "sourceName": "KLA",
+    "sourceType": "rss",
+    "categories": ["hardtech"],
+    "weight": 5,
+    "title": "KLA puts AI into metrology tools",
+    "url": "https://example.com/kla",
+    "publishedAt": "2026-12-05T00:00:00.000Z",
+    "excerpt": "KLA embedded AI in inspection equipment for HBM and advanced packaging. The company says the models run inside the tool firmware and target nanoscale defects.",
+    "content": ""
+  },
+  {
+    "id": "openai-1",
+    "sourceId": "openai",
+    "sourceName": "OpenAI",
+    "sourceType": "rss",
+    "categories": ["production"],
+    "weight": 5,
+    "title": "Sierra uses Codex to build an internal platform",
+    "url": "https://example.com/sierra",
+    "publishedAt": "2026-12-05T00:00:00.000Z",
+    "excerpt": "Sierra cut a three-month internal platform project to two days with Codex, according to OpenAI. The platform handles employee questions and meeting prep.",
+    "content": ""
+  },
+  {
+    "id": "infra-1",
+    "sourceId": "arxiv-infra",
+    "sourceName": "arXiv cs.DC / cs.LG",
+    "sourceType": "arxiv",
+    "categories": ["infra-agent"],
+    "weight": 4,
+    "title": "KV cache scheduling for multi-tenant inference",
+    "url": "https://arxiv.org/abs/2612.00001",
+    "publishedAt": "2026-12-05T00:00:00.000Z",
+    "excerpt": "The paper presents a cache-aware scheduler that improves serving throughput for multi-tenant LLM inference.",
+    "content": ""
+  },
+  {
+    "id": "micro-1",
+    "sourceId": "chips-and-cheese",
+    "sourceName": "Chips and Cheese",
+    "sourceType": "rss",
+    "categories": ["microarchitecture"],
+    "weight": 5,
+    "title": "Chips and Cheese analyzes a new GPU cache hierarchy",
+    "url": "https://example.com/gpu-cache",
+    "publishedAt": "2026-12-05T00:00:00.000Z",
+    "excerpt": "The analysis finds a larger L2 cache and a redesigned memory subsystem on the new GPU.",
+    "content": ""
+  }
+]

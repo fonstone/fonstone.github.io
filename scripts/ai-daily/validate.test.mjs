@@ -1,0 +1,48 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { validateEdition, checkCopy, candidateContainsNumbers } from "./validate.mjs";
+
+const dir = path.dirname(fileURLToPath(import.meta.url));
+const readJson = (name) => JSON.parse(fs.readFileSync(path.join(dir, "__fixtures__", name), "utf8"));
+const candidates = new Map(readJson("candidates.json").map((item) => [item.id, item]));
+
+test("valid edition passes", () => {
+  const result = validateEdition(readJson("edition.ok.json"), { candidates });
+  assert.equal(result.ok, true, result.errors.join("\n"));
+});
+
+test("thin edition passes with no items", () => {
+  const result = validateEdition(readJson("edition.thin.json"), { candidates });
+  assert.equal(result.ok, true, result.errors.join("\n"));
+});
+
+test("Chinese colon and dash are rejected", () => {
+  assert.ok(checkCopy("标题：这里有问题").length > 0);
+  assert.ok(checkCopy("标题—这里有问题").length > 0);
+});
+
+test("bad copy edition fails", () => {
+  const result = validateEdition(readJson("edition.bad-copy.json"), { candidates });
+  assert.equal(result.ok, false);
+});
+
+test("unit-aware numbers match across languages", () => {
+  assert.equal(candidateContainsNumbers("Revenue reached $1.2 billion.", "收入达到 12 亿美元").ok, true);
+  assert.equal(candidateContainsNumbers("The node is 3nm.", "工艺是 3 纳米").ok, true);
+  assert.equal(candidateContainsNumbers("Accuracy is 45%.", "准确率是 54%").ok, false);
+});
+
+test("bad number edition fails", () => {
+  const result = validateEdition(readJson("edition.bad-number.json"), { candidates });
+  assert.equal(result.ok, false);
+});
+
+test("missing candidate id fails", () => {
+  const edition = readJson("edition.ok.json");
+  edition.items[0].candidateId = "missing";
+  const result = validateEdition(edition, { candidates });
+  assert.equal(result.ok, false);
+});

@@ -1,0 +1,184 @@
+{
+  "date": "2026-12-07",
+  "generatedAt": "2026-12-07T08:00:00+08:00",
+  "windowStart": "2026-12-01T00:00:00+08:00",
+  "windowEnd": "2026-12-07T08:00:00+08:00",
+  "status": "thin",
+  "mode": "model",
+  "brief": {
+    "intro": "",
+    "itemIds": []
+  },
+  "items": [],
+  "stats": {
+    "candidates": 4,
+    "selected": 0,
+    "sourcesOk": 27,
+    "sourcesTotal": 27
+  },
+  "sourceHealth": [
+    {
+      "id": "kla",
+      "ok": true,
+      "count": 1,
+      "error": ""
+    },
+    {
+      "id": "semiengineering",
+      "ok": true,
+      "count": 1,
+      "error": ""
+    },
+    {
+      "id": "ieee-spectrum-ai",
+      "ok": true,
+      "count": 1,
+      "error": ""
+    },
+    {
+      "id": "nvidia",
+      "ok": true,
+      "count": 1,
+      "error": ""
+    },
+    {
+      "id": "openai",
+      "ok": true,
+      "count": 1,
+      "error": ""
+    },
+    {
+      "id": "anthropic",
+      "ok": true,
+      "count": 1,
+      "error": ""
+    },
+    {
+      "id": "google-ai",
+      "ok": true,
+      "count": 1,
+      "error": ""
+    },
+    {
+      "id": "deepmind",
+      "ok": true,
+      "count": 1,
+      "error": ""
+    },
+    {
+      "id": "aws-ml",
+      "ok": true,
+      "count": 1,
+      "error": ""
+    },
+    {
+      "id": "meta-engineering",
+      "ok": true,
+      "count": 1,
+      "error": ""
+    },
+    {
+      "id": "netflix",
+      "ok": true,
+      "count": 1,
+      "error": ""
+    },
+    {
+      "id": "cloudflare",
+      "ok": true,
+      "count": 1,
+      "error": ""
+    },
+    {
+      "id": "databricks",
+      "ok": true,
+      "count": 1,
+      "error": ""
+    },
+    {
+      "id": "hf-blog",
+      "ok": true,
+      "count": 1,
+      "error": ""
+    },
+    {
+      "id": "pytorch",
+      "ok": true,
+      "count": 1,
+      "error": ""
+    },
+    {
+      "id": "langchain",
+      "ok": true,
+      "count": 1,
+      "error": ""
+    },
+    {
+      "id": "hf-papers",
+      "ok": true,
+      "count": 1,
+      "error": ""
+    },
+    {
+      "id": "arxiv-infra",
+      "ok": true,
+      "count": 1,
+      "error": ""
+    },
+    {
+      "id": "bair",
+      "ok": true,
+      "count": 1,
+      "error": ""
+    },
+    {
+      "id": "together",
+      "ok": true,
+      "count": 1,
+      "error": ""
+    },
+    {
+      "id": "vllm-releases",
+      "ok": true,
+      "count": 1,
+      "error": ""
+    },
+    {
+      "id": "hn",
+      "ok": true,
+      "count": 1,
+      "error": ""
+    },
+    {
+      "id": "chips-and-cheese",
+      "ok": true,
+      "count": 1,
+      "error": ""
+    },
+    {
+      "id": "arxiv-arch",
+      "ok": true,
+      "count": 1,
+      "error": ""
+    },
+    {
+      "id": "arm",
+      "ok": true,
+      "count": 1,
+      "error": ""
+    },
+    {
+      "id": "servethehome",
+      "ok": true,
+      "count": 1,
+      "error": ""
+    },
+    {
+      "id": "phoronix",
+      "ok": true,
+      "count": 1,
+      "error": ""
+    }
+  ],
+  "notes": "今天没有达到证据门槛的条目。"
+}

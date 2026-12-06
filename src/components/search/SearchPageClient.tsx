@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { BookOpen, GraduationCap, Search, SlidersHorizontal, X } from "lucide-react";
+import { BookOpen, GraduationCap, Newspaper, Search, SlidersHorizontal, X } from "lucide-react";
 import {
   loadSearchIndex,
   searchEntries,
@@ -10,12 +10,13 @@ import {
   type SearchEntry,
 } from "@/lib/search";
 
-type Filter = "all" | "article" | "chapter";
+type Filter = "all" | "article" | "chapter" | "daily";
 
 const FILTERS: { value: Filter; label: string }[] = [
   { value: "all", label: "全部" },
   { value: "article", label: "知识文章" },
   { value: "chapter", label: "课程章节" },
+  { value: "daily", label: "AI 日报" },
 ];
 
 export default function SearchPageClient() {
@@ -29,7 +30,7 @@ export default function SearchPageClient() {
     const params = new URLSearchParams(window.location.search);
     setQuery(params.get("q") ?? "");
     const type = params.get("type");
-    if (type === "article" || type === "chapter") setFilter(type);
+    if (type === "article" || type === "chapter" || type === "daily") setFilter(type);
     loadSearchIndex()
       .then((data) => setEntries(data.entries))
       .catch(() => setFailed(true))
@@ -66,7 +67,8 @@ export default function SearchPageClient() {
   }, [entries]);
 
   const articleCount = entries.filter((e) => e.type === "article").length;
-  const chapterCount = entries.length - articleCount;
+  const chapterCount = entries.filter((e) => e.type === "chapter").length;
+  const dailyCount = entries.filter((e) => e.type === "daily").length;
 
   return (
     <>
@@ -110,7 +112,7 @@ export default function SearchPageClient() {
           </button>
         ))}
         <span className="ml-auto text-xs text-slate-400 dark:text-slate-500">
-          {articleCount} 篇文章 · {chapterCount} 个章节
+          {articleCount} 篇文章 · {chapterCount} 个章节 · {dailyCount} 条日报
         </span>
       </div>
 
@@ -157,6 +159,8 @@ export default function SearchPageClient() {
                 <span className="mt-0.5 shrink-0 text-slate-400">
                   {entry.type === "article" ? (
                     <BookOpen className="h-4 w-4" />
+                  ) : entry.type === "daily" ? (
+                    <Newspaper className="h-4 w-4" />
                   ) : (
                     <GraduationCap className="h-4 w-4" />
                   )}
@@ -172,7 +176,11 @@ export default function SearchPageClient() {
                   </p>
                   <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-slate-400 dark:text-slate-500">
                     <span className="rounded bg-slate-100 px-1.5 py-0.5 dark:bg-slate-800">
-                      {entry.type === "article" ? "知识文章" : "课程章节"}
+                      {entry.type === "article"
+                        ? "知识文章"
+                        : entry.type === "daily"
+                          ? "AI 日报"
+                          : "课程章节"}
                     </span>
                     <span>{entry.category}</span>
                     {entry.date && <span>· {entry.date}</span>}

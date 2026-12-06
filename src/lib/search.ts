@@ -2,7 +2,7 @@
 
 export type SearchEntry = {
   id: string;
-  type: "article" | "chapter";
+  type: "article" | "chapter" | "daily";
   title: string;
   href: string;
   category: string;
@@ -67,7 +67,7 @@ export function scoreEntry(entry: SearchEntry, query: string): number {
 export function searchEntries(
   entries: SearchEntry[],
   query: string,
-  options: { type?: "all" | "article" | "chapter"; limit?: number } = {}
+  options: { type?: "all" | "article" | "chapter" | "daily"; limit?: number } = {}
 ): SearchEntry[] {
   const { type = "all", limit = 30 } = options;
   const q = query.trim();

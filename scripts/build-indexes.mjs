@@ -10,7 +10,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import matter from "gray-matter";
 import { readEditions } from "./ai-daily/data.mjs";
-import { renderAiDailyModule } from "./ai-daily/render.mjs";
+import { editionToSearchEntries, renderAiDailyModule } from "./ai-daily/render.mjs";
 
 const ROOT = process.cwd();
 const CONTENT_ROOT = path.join(ROOT, "content");
@@ -301,6 +301,8 @@ async function main() {
     collectPapers(),
     readEditions(ROOT),
   ]);
+  const dailyEntries = editions.slice(0, 60).flatMap(editionToSearchEntries);
+  entries.push(...dailyEntries);
   const searchChanged = await writeIfChanged(
     SEARCH_OUTPUT,
     `${JSON.stringify({ entries }, null, 0)}\n`
@@ -313,7 +315,7 @@ async function main() {
     return acc;
   }, {});
   const searchBytes = Buffer.byteLength(JSON.stringify({ entries }), "utf8");
-  console.log(`搜索索引：${entries.length} 条（文章 ${entries.filter((e) => e.type === "article").length} / 章节 ${entries.filter((e) => e.type === "chapter").length}），${(searchBytes / 1024).toFixed(0)} KB，${searchChanged ? "已更新" : "无变化"}`);
+  console.log(`搜索索引：${entries.length} 条（文章 ${entries.filter((e) => e.type === "article").length} / 章节 ${entries.filter((e) => e.type === "chapter").length} / 日报 ${dailyEntries.length}），${(searchBytes / 1024).toFixed(0)} KB，${searchChanged ? "已更新" : "无变化"}`);
   console.log(`出处索引：${papers.length} 条，覆盖 ${new Set(papers.map((p) => p.articleKey)).size} 篇文章，${papersChanged ? "已更新" : "无变化"}`);
   console.log(`日报：${editions.length} 期 / ${editions.reduce((sum, edition) => sum + edition.items.length, 0)} 条，${aiDailyChanged ? "已更新" : "无变化"}`);
   console.log(`主题分布：${Object.entries(topicCounts).map(([k, v]) => `${k} ${v}`).join(" / ")}`);

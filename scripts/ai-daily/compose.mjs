@@ -1,0 +1,205 @@
+import { spawn } from "node:child_process";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { AI_DAILY_CATEGORIES } from "./sources.mjs";
+import { stableId } from "./normalize.mjs";
+
+const EVIDENCE = [
+  "产线内嵌",
+  "生产系统",
+  "客户案例",
+  "厂商发布",
+  "论文预印本",
+  "独立分析",
+];
+
+const PROOF = ["一手披露", "厂商自述", "第三方验证", "论文实验", "未披露"];
+
+function truncate(value, limit = 1200) {
+  return String(value ?? "").slice(0, limit);
+}
+
+export function buildPrompt({ date, candidates }) {
+  const categoryLines = Object.entries(AI_DAILY_CATEGORIES)
+    .map(([key, value]) => `- ${key}：${value.label}。${value.description}`)
+    .join("\n");
+
+  const candidateBlocks = candidates
+    .map((candidate) => {
+      const categories = (candidate.categories ?? []).join(", ");
+      return `<candidate id="${candidate.id}">
+标题：${truncate(candidate.title, 300)}
+来源：${candidate.sourceName}
+日期：${candidate.publishedAt || "未披露"}
+链接：${candidate.url}
+栏目提示：${categories}
+摘要：${truncate(candidate.excerpt || candidate.content, 1200)}
+</candidate>`;
+    })
+    .join("\n\n");
+
+  return `你是中文技术日报编辑，负责把候选材料整理成今天的日报。只输出一个 JSON 对象，不要 Markdown 代码围栏，不要解释。
+
+日期：${date}
+
+四个栏目：
+${categoryLines}
+
+输出结构：
+{
+  "status": "ok" 或 "thin",
+  "brief": {
+    "intro": "一句话说明今天为什么看这几条，不写空话",
+    "itemIds": ["对应条目的 candidateId"]
+  },
+  "items": [
+    {
+      "candidateId": "候选 id",
+      "category": "hardtech | production | infra-agent | microarchitecture",
+      "title": "中文标题，8 到 80 字，不用冒号和破折号",
+      "summary": "80 到 200 字，先写谁把 AI 放进了什么链路，再写规模和指标，最后写限制",
+      "why": "10 到 60 字，说明今天为什么值得看",
+      "company": "公司或机构名，未知写未披露",
+      "scenario": "业务或技术场景",
+      "deployment": "部署位置或使用方式",
+      "evidence": "产线内嵌 | 生产系统 | 客户案例 | 厂商发布 | 论文预印本 | 独立分析",
+      "proof": "一手披露 | 厂商自述 | 第三方验证 | 论文实验 | 未披露",
+      "keyFacts": [{ "label": "字段名", "value": "字段值" }],
+      "tags": ["标签"]
+    }
+  ],
+  "notes": "本期整体证据提醒，没有就写空字符串"
+}
+
+硬规则：
+1. 只使用 candidate 里出现的事实。数字、公司名、产品名、规模、指标必须能在 candidate 文本里找到。
+2. 不知道的字段写“未披露”，不要推断。
+3. 厂商稿里的领先、闭环、革命性不进入摘要。区分厂商自述、客户案例、第三方验证和论文实验。
+4. 中文正文不用中文冒号、英文冒号、破折号，不用“不是 A 而是 B”这类翻案句，不用赋能、抓手、闭环、降本增效、全链路、底层逻辑等词。
+5. 每条 summary 80 到 200 字。研究类条目先写它改了什么设计取舍，再写实验条件和结果。
+6. 简报 3 到 5 条，尽量覆盖不同栏目，至少两个栏目。brief.itemIds 填条目的 candidateId。
+7. 四个栏目尽量均衡，单栏不超过 4 条。某栏没有达标内容就留空，不硬凑。
+8. 如果达标条目少于 4 条，返回 status: "thin"、items: []、brief.itemIds: []，并在 notes 说明原因。
+9. keyFacts 一到三条，值写具体事实，不写形容词。
+
+候选材料：
+${candidateBlocks}`;
+}
+
+export function parseOpenCodeEvents(stdout) {
+  let text = "";
+  for (const line of String(stdout).split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    try {
+      const event = JSON.parse(trimmed);
+      if (event?.type === "text" && typeof event.part?.text === "string") {
+        text += event.part.text;
+      }
+    } catch {
+      // 忽略日志行和非 JSON 输出
+    }
+  }
+  return text;
+}
+
+export function extractJson(text) {
+  const input = String(text ?? "").trim();
+  const fenced = input.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidate = fenced ? fenced[1].trim() : input;
+  const start = candidate.indexOf("{");
+  const end = candidate.lastIndexOf("}");
+  if (start === -1 || end === -1 || end <= start) {
+    throw new Error("无法解析模型输出");
+  }
+  try {
+    return JSON.parse(candidate.slice(start, end + 1));
+  } catch (error) {
+    throw new Error(`无法解析模型输出 ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+export async function runComposer({
+  prompt,
+  model,
+  agent = "ai-daily-composer",
+  timeoutMs = 600000,
+}) {
+  const root = process.cwd();
+  const cacheDir = path.join(root, ".cache", "ai-daily");
+  await fs.mkdir(cacheDir, { recursive: true });
+  const promptPath = path.join(cacheDir, `prompt-${stableId(prompt)}.txt`);
+  await fs.writeFile(promptPath, prompt, "utf8");
+
+  const args = ["run", "--archived", "--format", "json"];
+  if (model) args.push("--model", model);
+  args.push("--agent", agent, "--file", promptPath);
+  args.push("Read the attached prompt, then return JSON.");
+
+  return await new Promise((resolve, reject) => {
+    const child = spawn("opencode", args, {
+      cwd: root,
+      shell: process.platform === "win32",
+      windowsHide: true,
+      env: process.env,
+    });
+
+    let stdout = "";
+    let stderr = "";
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      child.kill();
+      reject(new Error(`模型调用超时（${timeoutMs}ms）`));
+    }, timeoutMs);
+
+    child.stdout?.on("data", (chunk) => {
+      stdout += chunk.toString();
+    });
+    child.stderr?.on("data", (chunk) => {
+      stderr += chunk.toString();
+    });
+    child.on("error", (error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(error);
+    });
+    child.on("close", (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (code !== 0) {
+        reject(new Error(`opencode 退出码 ${code} ${stderr.slice(-2000)}`));
+        return;
+      }
+      try {
+        resolve(parseOpenCodeEvents(stdout));
+      } catch (error) {
+        reject(error);
+      }
+    });
+  });
+}
+
+export async function composeEdition({ date, candidates, runModel }) {
+  const prompt = buildPrompt({ date, candidates });
+  const modelRunner = runModel ?? ((nextPrompt) => runComposer({ prompt: nextPrompt }));
+
+  let raw = "";
+  try {
+    raw = await modelRunner(prompt);
+    return { edition: extractJson(raw), raw };
+  } catch (firstError) {
+    const repairPrompt = `${prompt}
+
+上一次输出无法解析或不符合 JSON 结构。错误：${firstError instanceof Error ? firstError.message : String(firstError)}
+上一次输出：
+${String(raw).slice(0, 6000)}
+
+请只输出修正后的 JSON 对象。`;
+    raw = await modelRunner(repairPrompt);
+    return { edition: extractJson(raw), raw };
+  }
+}

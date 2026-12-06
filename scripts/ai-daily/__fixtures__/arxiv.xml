@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <entry>
+    <id>https://arxiv.org/abs/2612.00001</id>
+    <title>KV cache scheduling for multi-tenant inference</title>
+    <summary>We present a cache-aware scheduler for production LLM serving.</summary>
+    <published>2026-12-05T00:00:00Z</published>
+    <link href="https://arxiv.org/abs/2612.00001" rel="alternate" type="text/html"/>
+  </entry>
+</feed>

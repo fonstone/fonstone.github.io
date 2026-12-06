@@ -1,0 +1,14 @@
+<rss><channel>
+  <item>
+    <title><![CDATA[KLA puts AI into metrology tools]]></title>
+    <link>https://example.com/kla-ai?utm_source=rss</link>
+    <pubDate>Sun, 06 Dec 2026 00:00:00 GMT</pubDate>
+    <description><![CDATA[<p>AI is embedded in inspection equipment.</p>]]></description>
+  </item>
+  <item>
+    <title>Empty description item</title>
+    <link>https://example.com/empty</link>
+    <pubDate>Sat, 05 Dec 2026 00:00:00 GMT</pubDate>
+    <description></description>
+  </item>
+</channel></rss>

@@ -88,11 +88,11 @@ async function readFixture(name) {
   return JSON.parse(await fs.readFile(path.join(FIXTURES_DIR, name), "utf8"));
 }
 
-function runCommand(command, args, cwd) {
+function runCommand(command, args, cwd, shell = process.platform === "win32") {
   const result = spawnSync(command, args, {
     cwd,
     stdio: "inherit",
-    shell: process.platform === "win32",
+    shell,
   });
   if (result.status !== 0) {
     throw new Error(`${command} ${args.join(" ")} 退出码 ${result.status}`);
@@ -249,7 +249,12 @@ export async function runAiDaily(options = {}) {
   await fs.writeFile(editionPath, `${JSON.stringify(finalEdition, null, 2)}\n`, "utf8");
 
   if (!options.skipIndex) {
-    runCommand(process.execPath, [path.join(root, "scripts", "build-indexes.mjs")], root);
+    runCommand(
+      process.execPath,
+      [path.join(root, "scripts", "build-indexes.mjs")],
+      root,
+      false
+    );
   }
 
   if (options.build) {

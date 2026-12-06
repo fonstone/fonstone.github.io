@@ -9,12 +9,15 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import matter from "gray-matter";
+import { readEditions } from "./ai-daily/data.mjs";
+import { renderAiDailyModule } from "./ai-daily/render.mjs";
 
 const ROOT = process.cwd();
 const CONTENT_ROOT = path.join(ROOT, "content");
 const PROJECTS_ROOT = path.join(ROOT, "projects");
 const SEARCH_OUTPUT = path.join(ROOT, "public", "search-index.json");
 const PAPERS_OUTPUT = path.join(ROOT, "src", "lib", "generated", "papers.ts");
+const AI_DAILY_OUTPUT = path.join(ROOT, "src", "lib", "generated", "ai-daily.ts");
 
 const CATEGORY_SLUG_MAP = {
   "自动驾驶 & 具身智能": "autonomous-driving",
@@ -293,12 +296,17 @@ async function writeIfChanged(file, content) {
 }
 
 async function main() {
-  const [entries, papers] = await Promise.all([collectSearchEntries(), collectPapers()]);
+  const [entries, papers, editions] = await Promise.all([
+    collectSearchEntries(),
+    collectPapers(),
+    readEditions(ROOT),
+  ]);
   const searchChanged = await writeIfChanged(
     SEARCH_OUTPUT,
     `${JSON.stringify({ entries }, null, 0)}\n`
   );
   const papersChanged = await writeIfChanged(PAPERS_OUTPUT, renderPapersModule(papers));
+  const aiDailyChanged = await writeIfChanged(AI_DAILY_OUTPUT, renderAiDailyModule(editions));
 
   const topicCounts = papers.reduce((acc, p) => {
     acc[p.topic] = (acc[p.topic] ?? 0) + 1;
@@ -307,6 +315,7 @@ async function main() {
   const searchBytes = Buffer.byteLength(JSON.stringify({ entries }), "utf8");
   console.log(`搜索索引：${entries.length} 条（文章 ${entries.filter((e) => e.type === "article").length} / 章节 ${entries.filter((e) => e.type === "chapter").length}），${(searchBytes / 1024).toFixed(0)} KB，${searchChanged ? "已更新" : "无变化"}`);
   console.log(`出处索引：${papers.length} 条，覆盖 ${new Set(papers.map((p) => p.articleKey)).size} 篇文章，${papersChanged ? "已更新" : "无变化"}`);
+  console.log(`日报：${editions.length} 期 / ${editions.reduce((sum, edition) => sum + edition.items.length, 0)} 条，${aiDailyChanged ? "已更新" : "无变化"}`);
   console.log(`主题分布：${Object.entries(topicCounts).map(([k, v]) => `${k} ${v}`).join(" / ")}`);
 }
 

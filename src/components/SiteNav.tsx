@@ -13,6 +13,7 @@ import {
   LibraryBig,
   ListChecks,
   Menu,
+  Newspaper,
   Search,
   X,
 } from "lucide-react";
@@ -26,6 +27,7 @@ const MAIN_LINKS = [
   { href: "/", label: "首页", Icon: Home },
   { href: "/start", label: "从这里开始", Icon: Compass },
   { href: "/knowledge", label: "知识空间", Icon: BookOpen },
+  { href: "/ai-daily", label: "AI 日报", Icon: Newspaper },
   { href: "/projects", label: "课程", Icon: GraduationCap },
 ];
 
@@ -105,7 +107,7 @@ export default function SiteNav() {
         </Link>
 
         <nav className="hidden items-center gap-1 md:flex" aria-label="主导航">
-          {MAIN_LINKS.slice(0, 3).map(({ href, label }) => {
+          {MAIN_LINKS.slice(0, 4).map(({ href, label }) => {
             const active = isActive(pathname, href);
             return (
               <Link

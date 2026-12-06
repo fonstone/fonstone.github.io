@@ -1,0 +1,280 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { ExternalLink, Search, X } from "lucide-react";
+import {
+  AI_DAILY_CATEGORIES,
+  AI_DAILY_EVIDENCE,
+  type AiDailyCategory,
+  type AiDailyEvidence,
+  type AiDailyItem,
+} from "@/lib/generated/ai-daily";
+import { CATEGORY_STYLES } from "./categoryStyles";
+
+const CATEGORY_ORDER: AiDailyCategory[] = [
+  "hardtech",
+  "production",
+  "infra-agent",
+  "microarchitecture",
+];
+
+function CategoryBadge({ category }: { category: AiDailyCategory }) {
+  const meta = AI_DAILY_CATEGORIES[category];
+  const style = CATEGORY_STYLES[category];
+  return (
+    <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium ${style.badge}`}>
+      <span className={`h-1.5 w-1.5 rounded-full ${style.dot}`} />
+      {meta.label}
+    </span>
+  );
+}
+
+function ItemCard({ item }: { item: AiDailyItem }) {
+  return (
+    <article
+      id={item.id}
+      className="scroll-mt-28 rounded-2xl border border-slate-200 bg-white/70 p-5 transition-colors hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900/50 dark:hover:border-slate-700"
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <CategoryBadge category={item.category} />
+        <span className="rounded-full border border-slate-200 px-2 py-0.5 text-[10px] text-slate-500 dark:border-slate-700 dark:text-slate-400">
+          {item.evidence}
+        </span>
+        <span className="rounded-full border border-slate-200 px-2 py-0.5 text-[10px] text-slate-400 dark:border-slate-700 dark:text-slate-500">
+          {item.proof}
+        </span>
+        <span className="ml-auto text-[11px] text-slate-400 dark:text-slate-500">
+          {item.sourceName} · {item.publishedAt.slice(0, 10)}
+        </span>
+      </div>
+
+      <h3 className="mt-3 text-lg font-semibold leading-snug text-slate-900 dark:text-slate-100">
+        {item.title}
+      </h3>
+      <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+        {item.summary}
+      </p>
+
+      <p className="mt-3 border-l-2 border-blue-300 pl-3 text-xs leading-relaxed text-slate-500 dark:border-sky-500/50 dark:text-slate-400">
+        {item.why}
+      </p>
+
+      <dl className="mt-4 grid gap-2 sm:grid-cols-2">
+        {item.keyFacts.map((fact) => (
+          <div
+            key={`${fact.label}-${fact.value}`}
+            className="rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2 dark:border-slate-800 dark:bg-slate-950/30"
+          >
+            <dt className="text-[10px] uppercase tracking-wide text-slate-400 dark:text-slate-500">
+              {fact.label}
+            </dt>
+            <dd className="mt-0.5 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
+              {fact.value}
+            </dd>
+          </div>
+        ))}
+      </dl>
+
+      {item.related.length > 0 && (
+        <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] text-slate-400 dark:text-slate-500">
+          <span>同一事件的其他报道</span>
+          {item.related.map((related) => (
+            <a
+              key={related.url}
+              href={related.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rounded-full border border-slate-200 px-2 py-0.5 hover:text-blue-600 dark:border-slate-700 dark:hover:text-sky-400"
+            >
+              {related.name}
+            </a>
+          ))}
+        </div>
+      )}
+
+      <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+        {item.tags.map((tag) => (
+          <span
+            key={tag}
+            className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] text-slate-500 dark:bg-slate-800 dark:text-slate-400"
+          >
+            {tag}
+          </span>
+        ))}
+        <a
+          href={item.sourceUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="ml-auto inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:underline dark:text-sky-400"
+        >
+          读原文
+          <ExternalLink className="h-3.5 w-3.5" />
+        </a>
+      </div>
+    </article>
+  );
+}
+
+export default function AiDailyBrowser({
+  items,
+  notes,
+}: {
+  items: AiDailyItem[];
+  notes: string;
+}) {
+  const [category, setCategory] = useState<"all" | AiDailyCategory>("all");
+  const [evidence, setEvidence] = useState<"all" | AiDailyEvidence>("all");
+  const [query, setQuery] = useState("");
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return items.filter((item) => {
+      if (category !== "all" && item.category !== category) return false;
+      if (evidence !== "all" && item.evidence !== evidence) return false;
+      if (!q) return true;
+      return (
+        item.title.toLowerCase().includes(q) ||
+        item.summary.toLowerCase().includes(q) ||
+        item.why.toLowerCase().includes(q) ||
+        item.tags.some((tag) => tag.toLowerCase().includes(q))
+      );
+    });
+  }, [items, category, evidence, query]);
+
+  const groups = CATEGORY_ORDER.map((key) => ({
+    key,
+    items: filtered
+      .filter((item) => item.category === key)
+      .sort((a, b) => b.score - a.score),
+  })).filter((group) => category === "all" || group.key === category);
+
+  return (
+    <div>
+      <div className="relative">
+        <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+        <input
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="在本期标题、摘要和标签里过滤"
+          aria-label="过滤本期日报"
+          className="w-full rounded-2xl border border-slate-200 bg-white/80 py-3 pl-11 pr-11 text-sm text-slate-900 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-500/20 dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-100"
+        />
+        {query && (
+          <button
+            type="button"
+            onClick={() => setQuery("")}
+            aria-label="清空过滤"
+            className="absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        )}
+      </div>
+
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setCategory("all")}
+          aria-pressed={category === "all"}
+          className={`rounded-full border px-3 py-1.5 text-xs transition-colors ${
+            category === "all"
+              ? "border-blue-400 bg-blue-50 font-medium text-blue-600 dark:border-blue-500 dark:bg-blue-500/10 dark:text-sky-400"
+              : "border-slate-200 text-slate-500 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:text-slate-400"
+          }`}
+        >
+          全部栏目
+        </button>
+        {CATEGORY_ORDER.map((key) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => setCategory(key)}
+            aria-pressed={category === key}
+            className={`rounded-full border px-3 py-1.5 text-xs transition-colors ${
+              category === key
+                ? "border-blue-400 bg-blue-50 font-medium text-blue-600 dark:border-blue-500 dark:bg-blue-500/10 dark:text-sky-400"
+                : "border-slate-200 text-slate-500 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:text-slate-400"
+            }`}
+          >
+            {AI_DAILY_CATEGORIES[key].label}
+          </button>
+        ))}
+      </div>
+
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <span className="text-[11px] text-slate-400 dark:text-slate-500">证据</span>
+        <button
+          type="button"
+          onClick={() => setEvidence("all")}
+          aria-pressed={evidence === "all"}
+          className={`rounded-full border px-2.5 py-1 text-[11px] transition-colors ${
+            evidence === "all"
+              ? "border-slate-400 bg-slate-100 font-medium text-slate-700 dark:border-slate-500 dark:bg-slate-800 dark:text-slate-200"
+              : "border-slate-200 text-slate-500 hover:border-slate-400 dark:border-slate-700 dark:text-slate-400"
+          }`}
+        >
+          全部
+        </button>
+        {AI_DAILY_EVIDENCE.map((value) => (
+          <button
+            key={value}
+            type="button"
+            onClick={() => setEvidence(value)}
+            aria-pressed={evidence === value}
+            className={`rounded-full border px-2.5 py-1 text-[11px] transition-colors ${
+              evidence === value
+                ? "border-slate-400 bg-slate-100 font-medium text-slate-700 dark:border-slate-500 dark:bg-slate-800 dark:text-slate-200"
+                : "border-slate-200 text-slate-500 hover:border-slate-400 dark:border-slate-700 dark:text-slate-400"
+            }`}
+          >
+            {value}
+          </button>
+        ))}
+        <span className="ml-auto text-[11px] text-slate-400 dark:text-slate-500">
+          {filtered.length} / {items.length} 条
+        </span>
+      </div>
+
+      <div className="mt-6 flex flex-col gap-6">
+        {groups.map((group) => {
+          const meta = AI_DAILY_CATEGORIES[group.key];
+          const style = CATEGORY_STYLES[group.key];
+          return (
+            <section key={group.key}>
+              <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-100">
+                    {meta.label}
+                  </h2>
+                  <p className="mt-0.5 text-[11px] text-slate-400 dark:text-slate-500">
+                    {meta.description}
+                  </p>
+                </div>
+                <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] ${style.badge}`}>
+                  {group.items.length} 条
+                </span>
+              </div>
+              {group.items.length > 0 ? (
+                <div className="flex flex-col gap-3">
+                  {group.items.map((item) => (
+                    <ItemCard key={item.id} item={item} />
+                  ))}
+                </div>
+              ) : (
+                <p className={`rounded-2xl border border-dashed px-4 py-5 text-xs text-slate-400 dark:text-slate-500 ${style.panel}`}>
+                  本栏本期没有达标条目。
+                </p>
+              )}
+            </section>
+          );
+        })}
+      </div>
+
+      {notes && (
+        <p className="mt-6 rounded-2xl border border-slate-200 bg-slate-50/70 px-4 py-3 text-xs leading-relaxed text-slate-500 dark:border-slate-800 dark:bg-slate-900/40 dark:text-slate-400">
+          {notes}
+        </p>
+      )}
+    </div>
+  );
+}

@@ -31,6 +31,9 @@
     "build": "node scripts/build-indexes.mjs && next build --turbopack",
     "build:pages": "node scripts/build-indexes.mjs && next build",
     "build:indexes": "node scripts/build-indexes.mjs",
+    "ai:daily": "node scripts/ai-daily/run.mjs",
+    "ai:daily:check": "node scripts/ai-daily/validate.mjs --all",
+    "test:ai-daily": "node --test \"scripts/ai-daily/*.test.mjs\"",
     "start": "next start",
     "lint": "eslint"
   },

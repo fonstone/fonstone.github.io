@@ -33,11 +33,20 @@ test("unit-aware numbers match across languages", () => {
   assert.equal(candidateContainsNumbers("Revenue reached $1.2 billion.", "收入达到 12 亿美元").ok, true);
   assert.equal(candidateContainsNumbers("The node is 3nm.", "工艺是 3 纳米").ok, true);
   assert.equal(candidateContainsNumbers("Up to 1.95× decode speedup.", "解码最高 1.95 倍").ok, true);
+  assert.equal(candidateContainsNumbers("Memory is 1,200 GB.", "显存 1200 GB").ok, true);
+  assert.equal(candidateContainsNumbers("Memory is 1,200 GB.", "显存 2200 GB").ok, false);
   assert.equal(candidateContainsNumbers("Accuracy is 45%.", "准确率是 54%").ok, false);
 });
 
 test("bad number edition fails", () => {
   const result = validateEdition(readJson("edition.bad-number.json"), { candidates });
+  assert.equal(result.ok, false);
+});
+
+test("fabricated company fails", () => {
+  const edition = readJson("edition.ok.json");
+  edition.items[0].company = "FakeCorp";
+  const result = validateEdition(edition, { candidates });
   assert.equal(result.ok, false);
 });
 

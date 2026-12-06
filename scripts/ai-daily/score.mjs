@@ -211,6 +211,19 @@ export function dedupeItems(items) {
   return { items: kept, relatedById };
 }
 
+export function filterItemsByWindow(items, { windowStart, windowEnd }) {
+  const startMs = Date.parse(windowStart);
+  const endMs = Date.parse(windowEnd);
+  return items.filter((item) => {
+    const published = Date.parse(item.publishedAt || "");
+    // 没有合法发布时间的条目无法判断是否属于本期，直接排除。
+    if (Number.isNaN(published)) return false;
+    if (!Number.isNaN(startMs) && published < startMs) return false;
+    if (!Number.isNaN(endMs) && published > endMs) return false;
+    return true;
+  });
+}
+
 export function scoreItem(item, { now, windowStart }) {
   const haystack = `${item.title} ${item.excerpt} ${item.content}`.toLowerCase();
   let score = (item.weight ?? 0) * 2;

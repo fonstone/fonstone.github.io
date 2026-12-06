@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { AI_DAILY_CATEGORIES } from "./sources.mjs";
 import { stableId } from "./normalize.mjs";
+import { validateBatchItems } from "./validate.mjs";
 
 const EVIDENCE = [
   "产线内嵌",
@@ -94,6 +95,7 @@ export function buildBatchPrompt({ date, category, candidates }) {
 标题：${truncate(candidate.title, 300)}
 来源：${candidate.sourceName}
 日期：${candidate.publishedAt || "未披露"}
+栏目提示：${(candidate.categories ?? []).join(", ")}
 链接：${candidate.url}
 摘要：${truncate(candidate.excerpt || candidate.content, 800)}
 </candidate>`;
@@ -111,6 +113,7 @@ export function buildBatchPrompt({ date, category, candidates }) {
   "items": [
     {
       "candidateId": "候选 id",
+      "category": "从该候选的栏目提示里选一个",
       "title": "中文标题，8 到 80 字，不用冒号和破折号",
       "summary": "150 到 450 字，先写谁把 AI 放进了什么链路，再写规模和指标，最后写限制",
       "why": "10 到 60 字，说明今天为什么值得看",
@@ -258,38 +261,44 @@ function groupByCategory(candidates) {
 
 async function composeBatch({ date, category, candidates, modelRunner }) {
   const prompt = buildBatchPrompt({ date, category, candidates });
-  let raw = await modelRunner(prompt);
-  let parsed;
+  const allowed = new Map(candidates.map((candidate) => [candidate.id, candidate]));
+
+  const parseAndValidate = (raw) => {
+    const parsed = extractJson(raw);
+    const items = Array.isArray(parsed) ? parsed : parsed?.items;
+    if (!Array.isArray(items)) throw new Error(`${category} 批次没有返回 items 数组`);
+
+    const normalized = items.map((item) => ({
+      ...item,
+      tags: Array.isArray(item?.tags) ? item.tags.slice(0, 4) : [],
+      keyFacts: Array.isArray(item?.keyFacts) ? item.keyFacts.slice(0, 3) : [],
+    }));
+
+    const validation = validateBatchItems(normalized, { candidates: allowed });
+    if (!validation.ok) {
+      throw new Error(`批次校验失败\n${validation.errors.join("\n")}`);
+    }
+    return normalized;
+  };
+
+  const firstRaw = await modelRunner(prompt);
   try {
-    parsed = extractJson(raw);
+    return { category, raw: firstRaw, items: parseAndValidate(firstRaw) };
   } catch (firstError) {
     const repairPrompt = `${prompt}
 
-上一次输出无法解析或不符合 JSON 结构。错误：${firstError instanceof Error ? firstError.message : String(firstError)}
+上一次输出没有通过解析或校验。错误：${firstError instanceof Error ? firstError.message : String(firstError)}
 上一次输出：
-${String(raw).slice(0, 6000)}
+${String(firstRaw).slice(0, 6000)}
 
 请只输出修正后的 JSON 对象。`;
-    raw = await modelRunner(repairPrompt);
-    parsed = extractJson(raw);
+    const secondRaw = await modelRunner(repairPrompt);
+    return {
+      category,
+      raw: `${firstRaw}\n---\n${secondRaw}`,
+      items: parseAndValidate(secondRaw),
+    };
   }
-
-  const items = Array.isArray(parsed) ? parsed : parsed?.items;
-  if (!Array.isArray(items)) throw new Error(`${category} 批次没有返回 items 数组`);
-
-  const allowed = new Set(candidates.map((candidate) => candidate.id));
-  return {
-    category,
-    raw,
-    items: items
-      .filter((item) => item && typeof item.candidateId === "string" && allowed.has(item.candidateId))
-      .map((item) => ({
-        ...item,
-        category,
-        tags: Array.isArray(item.tags) ? item.tags.slice(0, 4) : [],
-        keyFacts: Array.isArray(item.keyFacts) ? item.keyFacts.slice(0, 3) : [],
-      })),
-  };
 }
 
 export async function composeEdition({ date, candidates, runModel }) {
@@ -301,18 +310,22 @@ export async function composeEdition({ date, candidates, runModel }) {
 
   for (const category of CATEGORY_ORDER) {
     const batchCandidates = groups.get(category) ?? [];
-    if (batchCandidates.length === 0) continue;
-    const batch = await composeBatch({
-      date,
-      category,
-      candidates: batchCandidates,
-      modelRunner,
-    });
-    batches.push(batch);
-    for (const item of batch.items) {
-      if (seen.has(item.candidateId)) continue;
-      seen.add(item.candidateId);
-      items.push(item);
+    for (let offset = 0; offset < batchCandidates.length; offset += 3) {
+      const chunk = batchCandidates.slice(offset, offset + 3);
+      const batch = await composeBatch({
+        date,
+        category,
+        candidates: chunk,
+        modelRunner,
+      });
+      batches.push(batch);
+      for (const item of batch.items) {
+        if (seen.has(item.candidateId)) continue;
+        const candidate = chunk.find((entry) => entry.id === item.candidateId);
+        if (!candidate || !candidate.categories.includes(item.category)) continue;
+        seen.add(item.candidateId);
+        items.push(item);
+      }
     }
   }
 

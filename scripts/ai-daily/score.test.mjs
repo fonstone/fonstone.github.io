@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { dedupeItems, scoreItem, selectCandidates } from "./score.mjs";
+import { dedupeItems, filterItemsByWindow, scoreItem, selectCandidates } from "./score.mjs";
 
 const make = (overrides) => ({
   id: "x",
@@ -37,6 +37,20 @@ test("scoreItem ranks production evidence above funding news", () => {
   const production = make({});
   const funding = make({ title: "AI startup raises $100M", excerpt: "Funding round announced.", url: "https://example.com/funding" });
   assert.ok(scoreItem(production, { now, windowStart }) > scoreItem(funding, { now, windowStart }));
+});
+
+test("filterItemsByWindow drops items outside the collection window", () => {
+  const items = [
+    make({ id: "old", publishedAt: "2026-11-01T00:00:00.000Z", url: "https://example.com/old" }),
+    make({ id: "inside", publishedAt: "2026-12-05T00:00:00.000Z", url: "https://example.com/inside" }),
+    make({ id: "future", publishedAt: "2026-12-10T00:00:00.000Z", url: "https://example.com/future" }),
+    make({ id: "invalid-date", publishedAt: "", url: "https://example.com/invalid" }),
+  ];
+  const filtered = filterItemsByWindow(items, {
+    windowStart: "2026-12-01T00:00:00+08:00",
+    windowEnd: "2026-12-07T00:00:00+08:00",
+  });
+  assert.deepEqual(filtered.map((item) => item.id), ["inside"]);
 });
 
 test("selectCandidates fills the limit by redistributing unused category quota", () => {

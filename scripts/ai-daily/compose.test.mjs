@@ -27,9 +27,10 @@ function fakeItem(candidateId, category) {
   return {
     candidateId,
     category,
-    title: `${category} 条目`,
-    summary: "这是一段用于测试的摘要，长度不参与合成本身。",
-    why: "测试用判断。",
+    title: `${category} 的测试条目`,
+    summary:
+      "这是一段用于测试日报合成流程的摘要，长度足够通过校验。它只描述测试候选里的信息，不引入任何外部事实或数字。测试关注的是批次输出能否被合并、截断和校验，而不是摘要本身的内容质量。",
+    why: "这是测试用的判断句，长度足够通过校验。",
     company: "未披露",
     scenario: "测试场景",
     deployment: "测试部署",
@@ -86,6 +87,38 @@ test("composeEdition batches by category and merges items", async () => {
   assert.equal(result.edition.brief.itemIds.length, 4);
 });
 
+test("composeEdition chunks a category into batches of at most three", async () => {
+  const hardtech = Array.from({ length: 4 }, (_, index) => ({
+    ...baseCandidate,
+    id: `h${index}`,
+    categories: ["hardtech"],
+    title: `Hardtech ${index}`,
+  }));
+  const calls = [];
+  const runModel = async (prompt) => {
+    const ids = hardtech.map((item) => item.id).filter((id) => prompt.includes(id));
+    calls.push(ids);
+    return JSON.stringify({ items: ids.map((id) => fakeItem(id, "hardtech")) });
+  };
+  const result = await composeEdition({ date: "2026-12-07", candidates: hardtech, runModel });
+  assert.deepEqual(calls.map((ids) => ids.length), [3, 1]);
+  assert.equal(result.edition.items.length, 4);
+});
+
+test("composeEdition keeps a category allowed by the candidate", async () => {
+  const mixed = [
+    { ...baseCandidate, id: "mixed-1", categories: ["hardtech", "microarchitecture"], title: "Mixed story" },
+    ...candidates.slice(1),
+  ];
+  const runModel = async (prompt) => {
+    const candidate = mixed.find((item) => prompt.includes(item.id));
+    const category = candidate.id === "mixed-1" ? "microarchitecture" : candidate.categories[0];
+    return JSON.stringify({ items: [fakeItem(candidate.id, category)] });
+  };
+  const result = await composeEdition({ date: "2026-12-07", candidates: mixed, runModel });
+  assert.equal(result.edition.items.find((item) => item.candidateId === "mixed-1").category, "microarchitecture");
+});
+
 test("composeEdition trims extra tags and keyFacts", async () => {
   const runModel = async (prompt) => {
     const candidate = candidates.find((item) => prompt.includes(item.id));
@@ -123,6 +156,38 @@ test("composeEdition retries a batch on invalid JSON", async () => {
   });
   assert.equal(calls, 5);
   assert.equal(result.edition.items.length, 4);
+});
+
+test("composeEdition retries a batch on validation errors", async () => {
+  let calls = 0;
+  const runModel = async (prompt) => {
+    calls++;
+    const candidate = candidates.find((item) => prompt.includes(item.id));
+    if (calls === 1) {
+      return JSON.stringify({
+        items: [{ ...fakeItem(candidate.id, candidate.categories[0]), title: "标题：带冒号" }],
+      });
+    }
+    return JSON.stringify({ items: [fakeItem(candidate.id, candidate.categories[0])] });
+  };
+  const result = await composeEdition({ date: "2026-12-07", candidates, runModel });
+  assert.equal(calls, 5);
+  assert.equal(result.edition.items.length, 4);
+});
+
+test("composeEdition rejects an unknown candidateId after retry", async () => {
+  let calls = 0;
+  const runModel = async () => {
+    calls++;
+    return JSON.stringify({
+      items: [{ ...fakeItem("missing", "hardtech") }],
+    });
+  };
+  await assert.rejects(
+    () => composeEdition({ date: "2026-12-07", candidates, runModel }),
+    /candidateId 不存在/
+  );
+  assert.equal(calls, 2);
 });
 
 test("composeEdition does not retry a model process error", async () => {

@@ -1,9 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  fetchSource,
   parseRss,
   parseArxiv,
   parseHfPapers,
@@ -56,4 +58,41 @@ test("parseAnthropicNews extracts time, link, title and summary", () => {
   assert.equal(items[0].url, "https://www.anthropic.com/news/example");
   assert.equal(items[0].publishedAt, "2026-12-05T00:00:00.000Z");
   assert.equal(items[0].excerpt, "Example summary.");
+});
+
+test("fetchSource reports an empty but successful feed as unhealthy", async () => {
+  const source = {
+    ...SOURCE_BY_ID.get("kla"),
+    id: "empty-feed",
+    url: "https://example.com/empty.xml",
+    enrich: false,
+  };
+  const fetchImpl = async () => ({
+    ok: true,
+    status: 200,
+    text: async () => "<rss><channel></channel></rss>",
+  });
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ai-daily-fetch-"));
+  const result = await fetchSource(source, { root, refresh: true, fetchImpl });
+  assert.equal(result.items.length, 0);
+  assert.match(result.error, /0 条/);
+});
+
+test("fetchSource keeps a feed with items but no keyword matches healthy", async () => {
+  const source = {
+    ...SOURCE_BY_ID.get("kla"),
+    id: "filtered-feed",
+    url: "https://example.com/filtered.xml",
+    enrich: false,
+    include: ["no-such-keyword"],
+  };
+  const fetchImpl = async () => ({
+    ok: true,
+    status: 200,
+    text: async () => read("rss.xml"),
+  });
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ai-daily-fetch-"));
+  const result = await fetchSource(source, { root, refresh: true, fetchImpl });
+  assert.equal(result.items.length, 0);
+  assert.equal(result.error, "");
 });

@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { SOURCES } from "./sources.mjs";
 import { computeWindow, formatShanghaiDate, formatShanghaiIso, stableId } from "./normalize.mjs";
 import { fetchAllSources } from "./fetch.mjs";
-import { dedupeItems, scoreItem, selectCandidates } from "./score.mjs";
+import { dedupeItems, filterItemsByWindow, scoreItem, selectCandidates } from "./score.mjs";
 import { composeEdition } from "./compose.mjs";
 import { validateEdition } from "./validate.mjs";
 
@@ -170,7 +170,8 @@ export async function runAiDaily(options = {}) {
     health = fetched.health;
   }
 
-  const deduped = dedupeItems(rawItems);
+  const windowedItems = filterItemsByWindow(rawItems, window);
+  const deduped = dedupeItems(windowedItems);
   const selected = selectCandidates(deduped.items, {
     limit: options.limit ?? 12,
     perCategory: 3,

@@ -59,7 +59,7 @@ const PIVOT_PATTERNS = [
 ];
 
 const NUMBER_PATTERN =
-  /(\d+(?:\.\d+)?)\s*(%|亿|万|billion|million|nm|纳米|GB|TB|MB|ms|秒|倍|×|tokens\/s|requests per second|x)?/gi;
+  /(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*(%|亿|万|billion|million|nm|纳米|GB|TB|MB|ms|秒|倍|×|tokens\/s|requests per second|x)?/gi;
 
 function countChars(value) {
   return [...String(value ?? "")].length;
@@ -89,7 +89,7 @@ export function extractNumberTokens(text) {
   const input = String(text ?? "");
   for (const match of input.matchAll(NUMBER_PATTERN)) {
     const raw = match[0].trim();
-    const value = Number(match[1]);
+    const value = Number(match[1].replace(/,/g, ""));
     if (!Number.isFinite(value)) continue;
     const unitRaw = (match[2] ?? "").toLowerCase();
     let unit = unitRaw;
@@ -159,6 +159,108 @@ export function candidateContainsNumbers(candidateText, generatedText) {
 
 function isHttpUrl(value) {
   return typeof value === "string" && /^https?:\/\//i.test(value);
+}
+
+export function validateBatchItems(items, { candidates } = {}) {
+  const errors = [];
+  const seen = new Set();
+
+  for (const item of items ?? []) {
+    if (!item || typeof item !== "object") {
+      errors.push("item 不是对象");
+      continue;
+    }
+    const label = item.candidateId || item.title || "unknown";
+    for (const field of [
+      "candidateId",
+      "category",
+      "title",
+      "summary",
+      "why",
+      "company",
+      "scenario",
+      "deployment",
+      "evidence",
+      "proof",
+      "keyFacts",
+      "tags",
+    ]) {
+      if (item[field] === undefined || item[field] === null) errors.push(`${label} 缺少 ${field}`);
+    }
+
+    if (!isString(item.candidateId)) {
+      errors.push(`${label} candidateId 非法`);
+      continue;
+    }
+    if (seen.has(item.candidateId)) errors.push(`${label} candidateId 重复`);
+    seen.add(item.candidateId);
+
+    const candidate = candidates?.get(item.candidateId);
+    if (!candidate) {
+      errors.push(`${label} candidateId 不存在`);
+      continue;
+    }
+    if (!candidate.categories.includes(item.category)) {
+      errors.push(`${label} category 不在候选栏目范围`);
+    }
+    if (!EVIDENCE.has(item.evidence)) errors.push(`${label} evidence 非法`);
+    if (!PROOF.has(item.proof)) errors.push(`${label} proof 非法`);
+
+    const titleLength = countChars(item.title);
+    const summaryLength = countChars(item.summary);
+    const whyLength = countChars(item.why);
+    if (titleLength < 8 || titleLength > 80) errors.push(`${label} title 长度 ${titleLength}`);
+    if (summaryLength < 80 || summaryLength > 600) errors.push(`${label} summary 长度 ${summaryLength}`);
+    if (whyLength < 10 || whyLength > 100) errors.push(`${label} why 长度 ${whyLength}`);
+
+    for (const text of [item.title, item.summary, item.why, item.company, item.scenario, item.deployment]) {
+      errors.push(...checkCopy(text).map((message) => `${label} ${message}`));
+    }
+
+    if (!Array.isArray(item.keyFacts) || item.keyFacts.length < 1 || item.keyFacts.length > 3) {
+      errors.push(`${label} keyFacts 必须是 1 到 3 条`);
+    } else {
+      for (const fact of item.keyFacts) {
+        if (!isString(fact?.label) || !isString(fact?.value)) {
+          errors.push(`${label} keyFacts 有空字段`);
+          continue;
+        }
+        errors.push(...checkCopy(fact.label).map((message) => `${label} keyFact.label ${message}`));
+        errors.push(...checkCopy(fact.value).map((message) => `${label} keyFact.value ${message}`));
+      }
+    }
+
+    if (!Array.isArray(item.tags) || item.tags.length < 1 || item.tags.length > 4) {
+      errors.push(`${label} tags 必须是 1 到 4 条`);
+    } else {
+      for (const tag of item.tags) {
+        if (!isString(tag)) errors.push(`${label} tag 为空`);
+        else errors.push(...checkCopy(tag).map((message) => `${label} tag ${message}`));
+      }
+    }
+
+    const generatedText = [
+      item.title,
+      item.summary,
+      item.why,
+      ...(item.keyFacts ?? []).map((fact) => `${fact.label} ${fact.value}`),
+    ].join(" ");
+    const candidateText = `${candidate.title} ${candidate.excerpt} ${candidate.content}`;
+    const numberCheck = candidateContainsNumbers(candidateText, generatedText);
+    if (!numberCheck.ok) errors.push(`${label} 数字无法回查 ${numberCheck.missing.join(", ")}`);
+
+    const companyBase = String(item.company ?? "").split(/[（(]/)[0].trim();
+    if (
+      companyBase &&
+      companyBase !== "未披露" &&
+      /^[\x00-\x7F]+$/.test(companyBase) &&
+      !candidateText.toLowerCase().includes(companyBase.toLowerCase())
+    ) {
+      errors.push(`${label} company 无法回查 ${companyBase}`);
+    }
+  }
+
+  return { ok: errors.length === 0, errors };
 }
 
 function isString(value) {
@@ -327,6 +429,16 @@ export function validateEdition(edition, options = {}) {
         const numberCheck = candidateContainsNumbers(candidateText, generatedText);
         if (!numberCheck.ok) {
           errors.push(`${label} 数字无法回查 ${numberCheck.missing.join(", ")}`);
+        }
+
+        const companyBase = String(item.company ?? "").split(/[（(]/)[0].trim();
+        if (
+          companyBase &&
+          companyBase !== "未披露" &&
+          /^[\x00-\x7F]+$/.test(companyBase) &&
+          !candidateText.toLowerCase().includes(companyBase.toLowerCase())
+        ) {
+          errors.push(`${label} company 无法回查 ${companyBase}`);
         }
       }
     }

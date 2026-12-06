@@ -188,11 +188,11 @@ export function parseAnthropicNews(html, source) {
   return items;
 }
 
-async function requestText(url, { timeoutMs = 15000, headers = {} } = {}) {
+async function requestText(url, { timeoutMs = 15000, headers = {}, fetchImpl = fetch } = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetch(url, {
+    const response = await fetchImpl(url, {
       signal: controller.signal,
       redirect: "follow",
       headers: {
@@ -261,7 +261,7 @@ function sortAndCap(items, source) {
     .slice(0, source.maxItems ?? 30);
 }
 
-async function enrichItems(source, items) {
+async function enrichItems(source, items, fetchImpl = fetch) {
   if (!source.enrich) return items;
   const targets = items.filter((item) => item.excerpt.length < 40).slice(0, 10);
   let index = 0;
@@ -269,7 +269,7 @@ async function enrichItems(source, items) {
     while (index < targets.length) {
       const item = targets[index++];
       try {
-        const html = await requestText(item.url);
+        const html = await requestText(item.url, { fetchImpl });
         const content = htmlToText(html, 6000);
         if (content) {
           item.content = content;
@@ -289,6 +289,7 @@ export async function fetchSource(source, options = {}) {
     root = process.cwd(),
     date = formatShanghaiDate(new Date()),
     refresh = false,
+    fetchImpl = fetch,
   } = options;
   const cacheFile = path.join(root, ".cache", "ai-daily", "raw", `${source.id}-${date}.json`);
   try {
@@ -298,13 +299,16 @@ export async function fetchSource(source, options = {}) {
       if (cached) body = cached.body;
     }
     if (body === undefined) {
-      body = await requestText(source.url);
+      body = await requestText(source.url, { fetchImpl });
       await writeCache(cacheFile, source.url, body);
     }
     const parsed = parseByType(source, body);
+    if (parsed.length === 0) {
+      return { source, items: [], error: "解析到 0 条，源可能为空或改版" };
+    }
     const filtered = filterItems(parsed, source);
     const capped = sortAndCap(filtered, source);
-    const items = await enrichItems(source, capped);
+    const items = await enrichItems(source, capped, fetchImpl);
     return { source, items, error: "" };
   } catch (error) {
     return { source, items: [], error: error instanceof Error ? error.message : String(error) };

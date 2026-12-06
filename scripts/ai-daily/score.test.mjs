@@ -1,0 +1,51 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { dedupeItems, scoreItem, selectCandidates } from "./score.mjs";
+
+const make = (overrides) => ({
+  id: "x",
+  sourceId: "openai",
+  sourceName: "OpenAI",
+  sourceType: "rss",
+  categories: ["production"],
+  weight: 5,
+  title: "A production deployment",
+  url: "https://example.com/a",
+  publishedAt: "2026-12-06T00:00:00.000Z",
+  excerpt: "We deployed an LLM at 10k requests per second with p99 latency.",
+  content: "",
+  ...overrides,
+});
+
+test("dedupeItems merges the same URL with tracking params", () => {
+  const a = make({ id: "a", url: "https://example.com/a?utm_source=x" });
+  const b = make({ id: "b", url: "https://example.com/a" });
+  const { items, relatedById } = dedupeItems([a, b]);
+  assert.equal(items.length, 1);
+  assert.equal(relatedById.get(items[0].id).length, 1);
+});
+
+test("dedupeItems merges near-identical titles", () => {
+  const a = make({ id: "a", title: "KLA puts AI into metrology tools", url: "https://a.com/1" });
+  const b = make({ id: "b", title: "KLA puts AI into metrology equipment", url: "https://b.com/2" });
+  assert.equal(dedupeItems([a, b]).items.length, 1);
+});
+
+test("scoreItem ranks production evidence above funding news", () => {
+  const now = new Date("2026-12-07T00:00:00.000Z");
+  const windowStart = new Date("2026-11-30T00:00:00.000Z");
+  const production = make({});
+  const funding = make({ title: "AI startup raises $100M", excerpt: "Funding round announced.", url: "https://example.com/funding" });
+  assert.ok(scoreItem(production, { now, windowStart }) > scoreItem(funding, { now, windowStart }));
+});
+
+test("selectCandidates fills the limit by redistributing unused category quota", () => {
+  const items = [
+    ...Array.from({ length: 10 }, (_, i) => make({ id: `h${i}`, categories: ["hardtech"], title: `Hardtech ${i}`, url: `https://h.com/${i}` })),
+    ...Array.from({ length: 3 }, (_, i) => make({ id: `p${i}`, categories: ["production"], title: `Production ${i}`, url: `https://p.com/${i}` })),
+  ];
+  const selected = selectCandidates(items, { limit: 10, perCategory: 6 });
+  assert.equal(selected.length, 10);
+  assert.equal(selected.filter((item) => item.categories.includes("production")).length, 3);
+  assert.equal(selected.filter((item) => item.categories.includes("hardtech")).length, 7);
+});

@@ -9,6 +9,7 @@ import {
 } from "@/lib/projects/projects";
 import { absoluteUrl, toValidDate } from "@/lib/constants/site";
 import { COURSES, COURSE_HUBS } from "@/lib/constants/courses";
+import { AI_DAILY_EDITIONS } from "@/lib/generated/ai-daily";
 
 export const dynamic = "force-static";
 
@@ -35,6 +36,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: absoluteUrl("/search"), changeFrequency: "monthly", priority: 0.6 },
     { url: absoluteUrl("/papers"), changeFrequency: "monthly", priority: 0.7 },
     { url: absoluteUrl("/progress"), changeFrequency: "monthly", priority: 0.3 },
+    { url: absoluteUrl("/ai-daily"), changeFrequency: "daily", priority: 0.9 },
+    { url: absoluteUrl("/ai-daily/archive"), changeFrequency: "weekly", priority: 0.7 },
   ];
 
   const categorySlugs = new Set<string>();
@@ -70,6 +73,15 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       url: absoluteUrl(`/projects/${projectToSlug(post.project)}/${post.slug}`),
       lastModified: toValidDate(post.date),
       changeFrequency: "monthly",
+      priority: 0.6,
+    });
+  }
+
+  for (const edition of AI_DAILY_EDITIONS) {
+    entries.push({
+      url: absoluteUrl(`/ai-daily/${edition.date}`),
+      lastModified: toValidDate(edition.generatedAt),
+      changeFrequency: "daily",
       priority: 0.6,
     });
   }

@@ -34,7 +34,7 @@ function fakeItem(candidateId, category) {
     company: "未披露",
     scenario: "测试场景",
     deployment: "测试部署",
-    evidence: "论文预印本",
+    evidence: category === "production" ? "客户案例" : "论文预印本",
     proof: "未披露",
     keyFacts: [{ label: "测试", value: "值" }],
     tags: ["测试"],

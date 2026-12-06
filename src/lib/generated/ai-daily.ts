@@ -196,7 +196,7 @@ export const AI_DAILY_EDITIONS: AiDailyEdition[] = [
         "company": "Meta",
         "scenario": "Facebook Feed 和 Reels 的广告推荐",
         "deployment": "Meta 内部广告推荐生产系统",
-        "evidence": "产线内嵌",
+        "evidence": "生产系统",
         "proof": "一手披露",
         "keyFacts": [
           {

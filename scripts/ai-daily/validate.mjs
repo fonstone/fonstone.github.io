@@ -14,6 +14,13 @@ const EVIDENCE = new Set([
 ]);
 const PROOF = new Set(["一手披露", "厂商自述", "第三方验证", "论文实验", "未披露"]);
 
+const CATEGORY_EVIDENCE = {
+  hardtech: new Set(["产线内嵌", "厂商发布", "论文预印本", "独立分析"]),
+  production: new Set(["生产系统", "客户案例", "厂商发布", "独立分析"]),
+  "infra-agent": new Set(["论文预印本", "独立分析", "厂商发布", "客户案例"]),
+  microarchitecture: new Set(["论文预印本", "独立分析", "厂商发布"]),
+};
+
 const HARD_JARGON = [
   "赋能",
   "抓手",
@@ -205,6 +212,9 @@ export function validateBatchItems(items, { candidates } = {}) {
     }
     if (!EVIDENCE.has(item.evidence)) errors.push(`${label} evidence 非法`);
     if (!PROOF.has(item.proof)) errors.push(`${label} proof 非法`);
+    if (CATEGORIES.has(item.category) && !CATEGORY_EVIDENCE[item.category]?.has(item.evidence)) {
+      errors.push(`${label} evidence 与栏目不匹配`);
+    }
 
     const titleLength = countChars(item.title);
     const summaryLength = countChars(item.summary);
@@ -349,6 +359,9 @@ export function validateEdition(edition, options = {}) {
     if (!CATEGORIES.has(item.category)) errors.push(`${label} category 非法`);
     if (!EVIDENCE.has(item.evidence)) errors.push(`${label} evidence 非法`);
     if (!PROOF.has(item.proof)) errors.push(`${label} proof 非法`);
+    if (CATEGORIES.has(item.category) && !CATEGORY_EVIDENCE[item.category]?.has(item.evidence)) {
+      errors.push(`${label} evidence 与栏目不匹配`);
+    }
     if (!/^[a-z0-9-]+$/.test(String(item.id ?? ""))) errors.push(`${label} id 格式非法`);
     if (itemIds.has(item.id)) errors.push(`${label} id 重复`);
     itemIds.add(item.id);

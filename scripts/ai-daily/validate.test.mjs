@@ -43,6 +43,13 @@ test("bad number edition fails", () => {
   assert.equal(result.ok, false);
 });
 
+test("evidence must match the category", () => {
+  const edition = readJson("edition.ok.json");
+  edition.items[1].evidence = "产线内嵌";
+  const result = validateEdition(edition, { candidates });
+  assert.equal(result.ok, false);
+});
+
 test("fabricated company fails", () => {
   const edition = readJson("edition.ok.json");
   edition.items[0].company = "FakeCorp";

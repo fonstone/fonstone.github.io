@@ -32,6 +32,7 @@ test("bad copy edition fails", () => {
 test("unit-aware numbers match across languages", () => {
   assert.equal(candidateContainsNumbers("Revenue reached $1.2 billion.", "收入达到 12 亿美元").ok, true);
   assert.equal(candidateContainsNumbers("The node is 3nm.", "工艺是 3 纳米").ok, true);
+  assert.equal(candidateContainsNumbers("Up to 1.95× decode speedup.", "解码最高 1.95 倍").ok, true);
   assert.equal(candidateContainsNumbers("Accuracy is 45%.", "准确率是 54%").ok, false);
 });
 

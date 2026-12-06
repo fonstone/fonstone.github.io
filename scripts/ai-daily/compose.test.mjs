@@ -1,16 +1,62 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildPrompt, extractJson, parseOpenCodeEvents, composeEdition } from "./compose.mjs";
+import {
+  buildPrompt,
+  buildBatchPrompt,
+  extractJson,
+  parseOpenCodeEvents,
+  composeEdition,
+} from "./compose.mjs";
+
+const baseCandidate = {
+  sourceName: "KLA",
+  title: "KLA AI",
+  url: "https://example.com/kla",
+  publishedAt: "2026-12-05T00:00:00.000Z",
+  excerpt: "AI in inspection equipment.",
+};
 
 const candidates = [
-  { id: "kla-1", sourceName: "KLA", categories: ["hardtech"], title: "KLA AI", url: "https://example.com/kla", publishedAt: "2026-12-05T00:00:00.000Z", excerpt: "AI in inspection equipment." },
+  { ...baseCandidate, id: "kla-1", categories: ["hardtech"] },
+  { ...baseCandidate, id: "openai-1", categories: ["production"], sourceName: "OpenAI", title: "Sierra Codex" },
+  { ...baseCandidate, id: "infra-1", categories: ["infra-agent"], sourceName: "arXiv", title: "KV cache scheduler" },
+  { ...baseCandidate, id: "micro-1", categories: ["microarchitecture"], sourceName: "Chips and Cheese", title: "GPU cache" },
 ];
+
+function fakeItem(candidateId, category) {
+  return {
+    candidateId,
+    category,
+    title: `${category} 条目`,
+    summary: "这是一段用于测试的摘要，长度不参与合成本身。",
+    why: "测试用判断。",
+    company: "未披露",
+    scenario: "测试场景",
+    deployment: "测试部署",
+    evidence: "论文预印本",
+    proof: "未披露",
+    keyFacts: [{ label: "测试", value: "值" }],
+    tags: ["测试"],
+  };
+}
 
 test("buildPrompt includes candidate ids and category names", () => {
   const prompt = buildPrompt({ date: "2026-12-07", candidates });
   assert.match(prompt, /kla-1/);
   assert.match(prompt, /硬科技落地/);
   assert.match(prompt, /candidateId/);
+});
+
+test("buildBatchPrompt includes one category and only its candidates", () => {
+  const prompt = buildBatchPrompt({
+    date: "2026-12-07",
+    category: "hardtech",
+    candidates: [candidates[0]],
+  });
+  assert.match(prompt, /硬科技落地/);
+  assert.match(prompt, /kla-1/);
+  assert.doesNotMatch(prompt, /openai-1/);
+  assert.match(prompt, /items/);
 });
 
 test("extractJson handles fenced and prose-wrapped JSON", () => {
@@ -26,13 +72,68 @@ test("parseOpenCodeEvents concatenates text parts", () => {
   assert.equal(parseOpenCodeEvents(stdout), "{\"ok\":true}");
 });
 
-test("composeEdition retries once on invalid output", async () => {
+test("composeEdition batches by category and merges items", async () => {
+  const calls = [];
+  const runModel = async (prompt) => {
+    const candidate = candidates.find((item) => prompt.includes(item.id));
+    calls.push(candidate.id);
+    return JSON.stringify({ items: [fakeItem(candidate.id, candidate.categories[0])] });
+  };
+  const result = await composeEdition({ date: "2026-12-07", candidates, runModel });
+  assert.equal(calls.length, 4);
+  assert.equal(result.edition.status, "ok");
+  assert.equal(result.edition.items.length, 4);
+  assert.equal(result.edition.brief.itemIds.length, 4);
+});
+
+test("composeEdition trims extra tags and keyFacts", async () => {
+  const runModel = async (prompt) => {
+    const candidate = candidates.find((item) => prompt.includes(item.id));
+    return JSON.stringify({
+      items: [{
+        ...fakeItem(candidate.id, candidate.categories[0]),
+        tags: ["a", "b", "c", "d", "e"],
+        keyFacts: [
+          { label: "a", value: "1" },
+          { label: "b", value: "2" },
+          { label: "c", value: "3" },
+          { label: "d", value: "4" },
+        ],
+      }],
+    });
+  };
+  const result = await composeEdition({ date: "2026-12-07", candidates, runModel });
+  assert.equal(result.edition.items.length, 4);
+  assert.equal(result.edition.items[0].tags.length, 4);
+  assert.equal(result.edition.items[0].keyFacts.length, 3);
+});
+
+test("composeEdition retries a batch on invalid JSON", async () => {
+  let calls = 0;
+  const runModel = async (prompt) => {
+    calls++;
+    if (calls === 1) return "not json";
+    const candidate = candidates.find((item) => prompt.includes(item.id));
+    return JSON.stringify({ items: [fakeItem(candidate.id, candidate.categories[0])] });
+  };
+  const result = await composeEdition({
+    date: "2026-12-07",
+    candidates,
+    runModel,
+  });
+  assert.equal(calls, 5);
+  assert.equal(result.edition.items.length, 4);
+});
+
+test("composeEdition does not retry a model process error", async () => {
   let calls = 0;
   const runModel = async () => {
     calls++;
-    return calls === 1 ? "not json" : JSON.stringify({ date: "2026-12-07", status: "thin", items: [], brief: { intro: "", itemIds: [] }, notes: "no items" });
+    throw new Error("模型调用超时");
   };
-  const result = await composeEdition({ date: "2026-12-07", candidates, runModel });
-  assert.equal(calls, 2);
-  assert.equal(result.edition.status, "thin");
+  await assert.rejects(
+    () => composeEdition({ date: "2026-12-07", candidates: [candidates[0]], runModel }),
+    /模型调用超时/
+  );
+  assert.equal(calls, 1);
 });

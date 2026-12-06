@@ -172,7 +172,8 @@ export async function runAiDaily(options = {}) {
 
   const deduped = dedupeItems(rawItems);
   const selected = selectCandidates(deduped.items, {
-    limit: options.limit ?? 24,
+    limit: options.limit ?? 12,
+    perCategory: 3,
     now,
     windowStart: new Date(window.windowStart),
   });

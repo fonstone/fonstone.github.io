@@ -45,4 +45,5 @@ EASTER_EGGS_GUIDE.md
 /.superpowers/
 /.workbuddy/
 /.cache/ai-daily/
+__pycache__/
 *.log

@@ -33,7 +33,7 @@ export function buildPrompt({ date, candidates }) {
 日期：${candidate.publishedAt || "未披露"}
 链接：${candidate.url}
 栏目提示：${categories}
-摘要：${truncate(candidate.excerpt || candidate.content, 1200)}
+摘要：${truncate(candidate.excerpt || candidate.content, 800)}
 </candidate>`;
     })
     .join("\n\n");
@@ -57,7 +57,7 @@ ${categoryLines}
       "candidateId": "候选 id",
       "category": "hardtech | production | infra-agent | microarchitecture",
       "title": "中文标题，8 到 80 字，不用冒号和破折号",
-      "summary": "80 到 200 字，先写谁把 AI 放进了什么链路，再写规模和指标，最后写限制",
+      "summary": "150 到 450 字，先写谁把 AI 放进了什么链路，再写规模和指标，最后写限制",
       "why": "10 到 60 字，说明今天为什么值得看",
       "company": "公司或机构名，未知写未披露",
       "scenario": "业务或技术场景",
@@ -76,11 +76,63 @@ ${categoryLines}
 2. 不知道的字段写“未披露”，不要推断。
 3. 厂商稿里的领先、闭环、革命性不进入摘要。区分厂商自述、客户案例、第三方验证和论文实验。
 4. 中文正文不用中文冒号、英文冒号、破折号，不用“不是 A 而是 B”这类翻案句，不用赋能、抓手、闭环、降本增效、全链路、底层逻辑等词。
-5. 每条 summary 80 到 200 字。研究类条目先写它改了什么设计取舍，再写实验条件和结果。
+5. 每条 summary 150 到 450 字。研究类条目先写它改了什么设计取舍，再写实验条件和结果。
 6. 简报 3 到 5 条，尽量覆盖不同栏目，至少两个栏目。brief.itemIds 填条目的 candidateId。
 7. 四个栏目尽量均衡，单栏不超过 4 条。某栏没有达标内容就留空，不硬凑。
 8. 如果达标条目少于 4 条，返回 status: "thin"、items: []、brief.itemIds: []，并在 notes 说明原因。
 9. keyFacts 一到三条，值写具体事实，不写形容词。
+
+候选材料：
+${candidateBlocks}`;
+}
+
+export function buildBatchPrompt({ date, category, candidates }) {
+  const meta = AI_DAILY_CATEGORIES[category];
+  const candidateBlocks = candidates
+    .map((candidate) => {
+      return `<candidate id="${candidate.id}">
+标题：${truncate(candidate.title, 300)}
+来源：${candidate.sourceName}
+日期：${candidate.publishedAt || "未披露"}
+链接：${candidate.url}
+摘要：${truncate(candidate.excerpt || candidate.content, 800)}
+</candidate>`;
+    })
+    .join("\n\n");
+
+  return `你是中文技术日报编辑。现在只处理一个栏目，只输出 JSON 对象，不要 Markdown 代码围栏，不要解释。
+
+日期：${date}
+栏目：${meta.label}（${category}）
+栏目范围：${meta.description}
+
+输出结构：
+{
+  "items": [
+    {
+      "candidateId": "候选 id",
+      "title": "中文标题，8 到 80 字，不用冒号和破折号",
+      "summary": "150 到 450 字，先写谁把 AI 放进了什么链路，再写规模和指标，最后写限制",
+      "why": "10 到 60 字，说明今天为什么值得看",
+      "company": "公司或机构名，未知写未披露",
+      "scenario": "业务或技术场景",
+      "deployment": "部署位置或使用方式",
+      "evidence": "产线内嵌 | 生产系统 | 客户案例 | 厂商发布 | 论文预印本 | 独立分析",
+      "proof": "一手披露 | 厂商自述 | 第三方验证 | 论文实验 | 未披露",
+      "keyFacts": [{ "label": "字段名", "value": "字段值" }],
+      "tags": ["标签"]
+    }
+  ]
+}
+
+硬规则：
+1. 只使用 candidate 里出现的事实。数字、公司名、产品名、规模、指标必须能在 candidate 文本里找到。
+2. 不知道的字段写“未披露”，不要推断。
+3. 厂商稿里的领先、闭环、革命性不进入摘要。区分厂商自述、客户案例、第三方验证和论文实验。
+4. 中文正文不用中文冒号、英文冒号、破折号，不用“不是 A 而是 B”这类翻案句，不用赋能、抓手、闭环、降本增效、全链路、底层逻辑等词。
+5. 只输出 ${meta.label} 栏目的条目，最多 3 条。没有达标内容就返回 { "items": [] }。
+6. 每条 summary 150 到 450 字。研究类条目先写它改了什么设计取舍，再写实验条件和结果。
+7. keyFacts 一到三条，值写具体事实，不写形容词。
 
 候选材料：
 ${candidateBlocks}`;
@@ -130,10 +182,15 @@ export async function runComposer({
   await fs.mkdir(cacheDir, { recursive: true });
   const promptPath = path.join(cacheDir, `prompt-${stableId(prompt)}.txt`);
   await fs.writeFile(promptPath, prompt, "utf8");
+  // Windows shell 会把含空格的绝对路径拆开，--file 用工作目录下的相对路径。
+  // 分隔符统一用正斜杠，避免 CLI 把反斜杠当转义符。
+  const promptArg = path.relative(root, promptPath).split(path.sep).join("/");
 
-  const args = ["run", "--archived", "--format", "json"];
-  if (model) args.push("--model", model);
-  args.push("--agent", agent, "--file", promptPath);
+  // --standalone 避免排进当前 OpenCode 共享服务的生成队列。
+  const args = ["run", "--standalone", "--archived", "--format", "json"];
+  const effectiveModel = model ?? process.env.AI_DAILY_MODEL;
+  if (effectiveModel) args.push("--model", effectiveModel);
+  args.push("--agent", agent, "--file", promptArg);
   args.push("Read the attached prompt, then return JSON.");
 
   return await new Promise((resolve, reject) => {
@@ -142,6 +199,8 @@ export async function runComposer({
       shell: process.platform === "win32",
       windowsHide: true,
       env: process.env,
+      // 不要给 CLI 留一个永不关闭的 stdin，否则 --standalone 会等输入。
+      stdio: ["ignore", "pipe", "pipe"],
     });
 
     let stdout = "";
@@ -183,14 +242,26 @@ export async function runComposer({
   });
 }
 
-export async function composeEdition({ date, candidates, runModel }) {
-  const prompt = buildPrompt({ date, candidates });
-  const modelRunner = runModel ?? ((nextPrompt) => runComposer({ prompt: nextPrompt }));
+const CATEGORY_ORDER = ["hardtech", "production", "infra-agent", "microarchitecture"];
 
-  let raw = "";
+function groupByCategory(candidates) {
+  const groups = new Map();
+  for (const candidate of candidates) {
+    const category = candidate.categories?.[0];
+    if (!CATEGORY_ORDER.includes(category)) continue;
+    const list = groups.get(category) ?? [];
+    list.push(candidate);
+    groups.set(category, list);
+  }
+  return groups;
+}
+
+async function composeBatch({ date, category, candidates, modelRunner }) {
+  const prompt = buildBatchPrompt({ date, category, candidates });
+  let raw = await modelRunner(prompt);
+  let parsed;
   try {
-    raw = await modelRunner(prompt);
-    return { edition: extractJson(raw), raw };
+    parsed = extractJson(raw);
   } catch (firstError) {
     const repairPrompt = `${prompt}
 
@@ -200,6 +271,96 @@ ${String(raw).slice(0, 6000)}
 
 请只输出修正后的 JSON 对象。`;
     raw = await modelRunner(repairPrompt);
-    return { edition: extractJson(raw), raw };
+    parsed = extractJson(raw);
   }
+
+  const items = Array.isArray(parsed) ? parsed : parsed?.items;
+  if (!Array.isArray(items)) throw new Error(`${category} 批次没有返回 items 数组`);
+
+  const allowed = new Set(candidates.map((candidate) => candidate.id));
+  return {
+    category,
+    raw,
+    items: items
+      .filter((item) => item && typeof item.candidateId === "string" && allowed.has(item.candidateId))
+      .map((item) => ({
+        ...item,
+        category,
+        tags: Array.isArray(item.tags) ? item.tags.slice(0, 4) : [],
+        keyFacts: Array.isArray(item.keyFacts) ? item.keyFacts.slice(0, 3) : [],
+      })),
+  };
+}
+
+export async function composeEdition({ date, candidates, runModel }) {
+  const modelRunner = runModel ?? ((prompt) => runComposer({ prompt }));
+  const groups = groupByCategory(candidates);
+  const batches = [];
+  const items = [];
+  const seen = new Set();
+
+  for (const category of CATEGORY_ORDER) {
+    const batchCandidates = groups.get(category) ?? [];
+    if (batchCandidates.length === 0) continue;
+    const batch = await composeBatch({
+      date,
+      category,
+      candidates: batchCandidates,
+      modelRunner,
+    });
+    batches.push(batch);
+    for (const item of batch.items) {
+      if (seen.has(item.candidateId)) continue;
+      seen.add(item.candidateId);
+      items.push(item);
+    }
+  }
+
+  items.sort(
+    (a, b) =>
+      CATEGORY_ORDER.indexOf(a.category) - CATEGORY_ORDER.indexOf(b.category)
+  );
+
+  const raw = batches
+    .map((batch) => `## ${batch.category}\n${batch.raw}`)
+    .join("\n\n");
+
+  if (items.length < 4) {
+    return {
+      edition: {
+        status: "thin",
+        brief: { intro: "", itemIds: [] },
+        items: [],
+        notes: "今天没有达到 4 条门槛的条目。",
+      },
+      raw,
+    };
+  }
+
+  const briefItems = [];
+  for (const category of CATEGORY_ORDER) {
+    const first = items.find((item) => item.category === category);
+    if (first) briefItems.push(first);
+  }
+  for (const item of items) {
+    if (briefItems.length >= 4) break;
+    if (!briefItems.includes(item)) briefItems.push(item);
+  }
+
+  const labels = [
+    ...new Set(briefItems.map((item) => AI_DAILY_CATEGORIES[item.category]?.label ?? item.category)),
+  ];
+
+  return {
+    edition: {
+      status: "ok",
+      brief: {
+        intro: `今天看 ${briefItems.length} 条，覆盖${labels.join("、")}。`,
+        itemIds: briefItems.map((item) => item.candidateId),
+      },
+      items,
+      notes: "本期条目来自公开来源，厂商自述、客户案例、论文预印本和独立分析已分别标注。",
+    },
+    raw,
+  };
 }

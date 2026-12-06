@@ -59,7 +59,7 @@ const PIVOT_PATTERNS = [
 ];
 
 const NUMBER_PATTERN =
-  /(\d+(?:\.\d+)?)\s*(%|亿|万|billion|million|nm|纳米|GB|TB|MB|ms|秒|倍|tokens\/s|requests per second|x)?/gi;
+  /(\d+(?:\.\d+)?)\s*(%|亿|万|billion|million|nm|纳米|GB|TB|MB|ms|秒|倍|×|tokens\/s|requests per second|x)?/gi;
 
 function countChars(value) {
   return [...String(value ?? "")].length;
@@ -123,7 +123,7 @@ export function extractNumberTokens(text) {
     } else if (unitRaw === "秒") {
       unit = "ms";
       normalized = value * 1000;
-    } else if (unitRaw === "倍" || unitRaw === "x") {
+    } else if (unitRaw === "倍" || unitRaw === "×" || unitRaw === "x") {
       unit = "x";
     } else if (unitRaw === "tokens/s" || unitRaw === "requests per second") {
       unit = "rate";
@@ -255,7 +255,7 @@ export function validateEdition(edition, options = {}) {
     const summaryLength = countChars(item.summary);
     const whyLength = countChars(item.why);
     if (titleLength < 8 || titleLength > 80) errors.push(`${label} title 长度 ${titleLength}`);
-    if (summaryLength < 80 || summaryLength > 220) errors.push(`${label} summary 长度 ${summaryLength}`);
+    if (summaryLength < 80 || summaryLength > 600) errors.push(`${label} summary 长度 ${summaryLength}`);
     if (whyLength < 10 || whyLength > 100) errors.push(`${label} why 长度 ${whyLength}`);
 
     for (const text of [item.title, item.summary, item.why, item.company, item.scenario, item.deployment]) {

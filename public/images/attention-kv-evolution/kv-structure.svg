@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="560" viewBox="0 0 920 560" font-family="'PingFang SC','Microsoft YaHei',sans-serif">
+  <rect width="920" height="560" fill="#ffffff"/>
+  <text x="460" y="36" text-anchor="middle" font-size="19" font-weight="600" fill="#111827">四种注意力结构的 KV 组织方式</text>
+  <text x="460" y="60" text-anchor="middle" font-size="13" fill="#6b7280">历史字留下什么、每步要读多少，决定了算术强度的下限</text>
+
+  <!-- MHA -->
+  <g>
+    <rect x="24" y="88" width="208" height="430" rx="10" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.5"/>
+    <text x="128" y="118" text-anchor="middle" font-size="16" font-weight="600" fill="#0f172a">MHA</text>
+    <text x="128" y="140" text-anchor="middle" font-size="12" fill="#64748b">每个头各存一套 KV</text>
+    <g font-size="11" fill="#334155" text-anchor="middle">
+      <text x="128" y="182">Q 头 1..128</text>
+    </g>
+    <g fill="#dbeafe" stroke="#2563eb" stroke-width="1.2">
+      <rect x="56" y="200" width="144" height="26" rx="4"/>
+      <rect x="56" y="234" width="144" height="26" rx="4"/>
+      <rect x="56" y="268" width="144" height="26" rx="4"/>
+      <rect x="56" y="302" width="144" height="26" rx="4"/>
+      <rect x="56" y="336" width="144" height="26" rx="4"/>
+    </g>
+    <g font-size="11" fill="#1e3a8a" text-anchor="middle">
+      <text x="128" y="217">KV 头 1</text>
+      <text x="128" y="251">KV 头 2</text>
+      <text x="128" y="285">KV 头 3</text>
+      <text x="128" y="319">···</text>
+      <text x="128" y="353">KV 头 128</text>
+    </g>
+    <text x="128" y="410" text-anchor="middle" font-size="12" fill="#475569">128 套完整缓存</text>
+    <text x="128" y="448" text-anchor="middle" font-size="13" font-weight="600" fill="#b91c1c">每字每层 64KB</text>
+    <text x="128" y="476" text-anchor="middle" font-size="12" fill="#64748b">算术强度 1</text>
+    <text x="128" y="502" text-anchor="middle" font-size="11" fill="#94a3b8">64KB / 步</text>
+  </g>
+
+  <!-- MQA -->
+  <g>
+    <rect x="248" y="88" width="208" height="430" rx="10" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.5"/>
+    <text x="352" y="118" text-anchor="middle" font-size="16" font-weight="600" fill="#0f172a">MQA</text>
+    <text x="352" y="140" text-anchor="middle" font-size="12" fill="#64748b">所有头共用一套 KV</text>
+    <g font-size="11" fill="#334155" text-anchor="middle">
+      <text x="352" y="182">Q 头 1..128 共用</text>
+    </g>
+    <g fill="#dcfce7" stroke="#16a34a" stroke-width="1.5">
+      <rect x="284" y="220" width="136" height="52" rx="6"/>
+    </g>
+    <text x="352" y="251" text-anchor="middle" font-size="12" fill="#166534">KV 头 1</text>
+    <path d="M284 246 L268 246 M284 256 L268 256 M420 246 L436 246 M420 256 L436 256" stroke="#16a34a" stroke-width="1.5"/>
+    <text x="352" y="330" text-anchor="middle" font-size="12" fill="#475569">只剩 1 套缓存</text>
+    <text x="352" y="368" text-anchor="middle" font-size="12" fill="#b45309">表达力下降明显</text>
+    <text x="352" y="448" text-anchor="middle" font-size="13" font-weight="600" fill="#15803d">每字每层 512B</text>
+    <text x="352" y="476" text-anchor="middle" font-size="12" fill="#64748b">算术强度 128</text>
+    <text x="352" y="502" text-anchor="middle" font-size="11" fill="#94a3b8">512B / 步</text>
+  </g>
+
+  <!-- GQA -->
+  <g>
+    <rect x="472" y="88" width="208" height="430" rx="10" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.5"/>
+    <text x="576" y="118" text-anchor="middle" font-size="16" font-weight="600" fill="#0f172a">GQA-8</text>
+    <text x="576" y="140" text-anchor="middle" font-size="12" fill="#64748b">每 16 个头共用一套</text>
+    <g fill="#fef3c7" stroke="#d97706" stroke-width="1.2">
+      <rect x="504" y="200" width="144" height="24" rx="4"/>
+      <rect x="504" y="232" width="144" height="24" rx="4"/>
+      <rect x="504" y="264" width="144" height="24" rx="4"/>
+      <rect x="504" y="296" width="144" height="24" rx="4"/>
+    </g>
+    <g font-size="11" fill="#92400e" text-anchor="middle">
+      <text x="576" y="216">KV 头 1（16 个 Q 头共用）</text>
+      <text x="576" y="248">KV 头 2</text>
+      <text x="576" y="280">···</text>
+      <text x="576" y="312">KV 头 8</text>
+    </g>
+    <text x="576" y="360" text-anchor="middle" font-size="12" fill="#475569">8 套，按头可切到多卡</text>
+    <text x="576" y="392" text-anchor="middle" font-size="12" fill="#64748b">分组共享，质量较稳</text>
+    <text x="576" y="448" text-anchor="middle" font-size="13" font-weight="600" fill="#a16207">每字每层 4KB</text>
+    <text x="576" y="476" text-anchor="middle" font-size="12" fill="#64748b">算术强度 16</text>
+    <text x="576" y="502" text-anchor="middle" font-size="11" fill="#94a3b8">4KB / 步</text>
+  </g>
+
+  <!-- MLA -->
+  <g>
+    <rect x="696" y="88" width="200" height="430" rx="10" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.5"/>
+    <text x="796" y="118" text-anchor="middle" font-size="16" font-weight="600" fill="#0f172a">MLA</text>
+    <text x="796" y="140" text-anchor="middle" font-size="12" fill="#64748b">只存低维 latent</text>
+    <g fill="#ede9fe" stroke="#7c3aed" stroke-width="1.5">
+      <rect x="724" y="196" width="144" height="46" rx="6"/>
+    </g>
+    <text x="796" y="215" text-anchor="middle" font-size="11.5" fill="#5b21b6">512 维内容 latent</text>
+    <text x="796" y="232" text-anchor="middle" font-size="11" fill="#6d28d9">+ 64 维位置</text>
+    <text x="796" y="272" text-anchor="middle" font-size="12" fill="#475569">用权重按需还原</text>
+    <path d="M796 250 L796 288" stroke="#7c3aed" stroke-width="1.5" marker-end="url(#ar)"/>
+    <defs>
+      <marker id="ar" markerWidth="8" markerHeight="8" refX="4" refY="4" orient="auto">
+        <path d="M0,0 L8,4 L0,8 Z" fill="#7c3aed"/>
+      </marker>
+    </defs>
+    <g fill="#f3e8ff" stroke="#7c3aed" stroke-width="1">
+      <rect x="724" y="296" width="42" height="24" rx="3"/>
+      <rect x="772" y="296" width="42" height="24" rx="3"/>
+      <rect x="820" y="296" width="42" height="24" rx="3"/>
+    </g>
+    <g font-size="10" fill="#6d28d9" text-anchor="middle">
+      <text x="745" y="311">头 1</text>
+      <text x="793" y="311">头 2</text>
+      <text x="841" y="311">···</text>
+    </g>
+    <text x="796" y="356" text-anchor="middle" font-size="12" fill="#475569">存时小，用时再展开</text>
+    <text x="796" y="390" text-anchor="middle" font-size="11.5" fill="#b45309">TP 下每卡复制一份</text>
+    <text x="796" y="448" text-anchor="middle" font-size="13" font-weight="600" fill="#6d28d9">每字每层 1152B</text>
+    <text x="796" y="476" text-anchor="middle" font-size="12" fill="#64748b">算术强度约 242</text>
+    <text x="796" y="502" text-anchor="middle" font-size="11" fill="#94a3b8">1152B / 步</text>
+  </g>
+
+  <text x="460" y="548" text-anchor="middle" font-size="12" fill="#94a3b8">每步读取量为单请求、TP=1、BF16、128 头的同口径估算</text>
+</svg>

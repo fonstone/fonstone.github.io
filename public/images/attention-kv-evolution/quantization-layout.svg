@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="560" viewBox="0 0 920 560" font-family="'PingFang SC','Microsoft YaHei',sans-serif">
+  <rect width="920" height="560" fill="#ffffff"/>
+  <text x="460" y="36" text-anchor="middle" font-size="19" font-weight="600" fill="#111827">MLA 的 KV Cache 布局，从 BF16 压到 FP4</text>
+  <text x="460" y="60" text-anchor="middle" font-size="13" fill="#6b7280">每个历史字每层的存储字节，数据来自 DeepSeek-V3.2 与 V4.1 的量化方案</text>
+
+  <!-- Row 1 BF16 -->
+  <g>
+    <text x="40" y="132" font-size="14" font-weight="600" fill="#0f172a">BF16</text>
+    <text x="40" y="152" font-size="11.5" fill="#94a3b8">基线</text>
+    <rect x="150" y="112" width="600" height="46" rx="5" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/>
+    <text x="450" y="141" text-anchor="middle" font-size="13" fill="#1e3a8a">512 维内容 + 64 维位置，每维 2 字节</text>
+    <text x="770" y="141" font-size="14" font-weight="600" fill="#1d4ed8">1152 B</text>
+  </g>
+
+  <!-- Row 2 FP8 V3.2 -->
+  <g>
+    <text x="40" y="232" font-size="14" font-weight="600" fill="#0f172a">FP8</text>
+    <text x="40" y="252" font-size="11.5" fill="#94a3b8">V3.2</text>
+    <rect x="150" y="212" width="267" height="46" rx="5" fill="#bbf7d0" stroke="#16a34a" stroke-width="1.5"/>
+    <text x="283" y="241" text-anchor="middle" font-size="12.5" fill="#166534">512 B，512×FP8 内容</text>
+    <rect x="417" y="212" width="70" height="46" rx="5" fill="#fef08a" stroke="#ca8a04" stroke-width="1.5"/>
+    <text x="452" y="241" text-anchor="middle" font-size="11" fill="#854d0e">16 B scale</text>
+    <rect x="487" y="212" width="263" height="46" rx="5" fill="#e9d5ff" stroke="#7c3aed" stroke-width="1.5"/>
+    <text x="618" y="241" text-anchor="middle" font-size="12" fill="#5b21b6">128 B，位置维保 BF16</text>
+    <text x="770" y="241" font-size="14" font-weight="600" fill="#15803d">656 B</text>
+  </g>
+
+  <!-- Row 3 MXFP8 V4.1 -->
+  <g>
+    <text x="40" y="332" font-size="14" font-weight="600" fill="#0f172a">MXFP8</text>
+    <text x="40" y="352" font-size="11.5" fill="#94a3b8">V4.1 SWA</text>
+    <rect x="150" y="312" width="490" height="46" rx="5" fill="#bbf7d0" stroke="#16a34a" stroke-width="1.5"/>
+    <text x="395" y="341" text-anchor="middle" font-size="12.5" fill="#166534">512 B，512×E4M3，每 32 维一组</text>
+    <rect x="640" y="312" width="110" height="46" rx="5" fill="#fef08a" stroke="#ca8a04" stroke-width="1.5"/>
+    <text x="695" y="341" text-anchor="middle" font-size="11" fill="#854d0e">16 B UE8M0</text>
+    <text x="770" y="341" font-size="14" font-weight="600" fill="#15803d">528 B</text>
+  </g>
+
+  <!-- Row 4 FP4 V4.1 -->
+  <g>
+    <text x="40" y="432" font-size="14" font-weight="600" fill="#0f172a">FP4</text>
+    <text x="40" y="452" font-size="11.5" fill="#94a3b8">V4.1 主 KV</text>
+    <rect x="150" y="412" width="425" height="46" rx="5" fill="#fecaca" stroke="#dc2626" stroke-width="1.5"/>
+    <text x="362" y="441" text-anchor="middle" font-size="12.5" fill="#991b1b">256 B，512×E2M1，每 16 维一组</text>
+    <rect x="575" y="412" width="175" height="46" rx="5" fill="#fed7aa" stroke="#ea580c" stroke-width="1.5"/>
+    <text x="662" y="441" text-anchor="middle" font-size="11" fill="#9a3412">32 B E4M3 scale</text>
+    <text x="770" y="441" font-size="14" font-weight="600" fill="#b91c1c">288 B</text>
+  </g>
+
+  <line x1="150" y1="480" x2="838" y2="480" stroke="#e2e8f0" stroke-width="1"/>
+  <g font-size="12" fill="#475569">
+    <text x="150" y="504">同样一段上下文，字节数越少，显存占用和每步搬运量同步下降</text>
+    <text x="150" y="528" font-size="11.5" fill="#94a3b8">缩放尺度偏爱 2 的幂，反量化可退化为一次指数移位，粒度越细精度越稳</text>
+  </g>
+</svg>

@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="560" viewBox="0 0 920 560" font-family="'PingFang SC','Microsoft YaHei',sans-serif">
+  <rect width="920" height="560" fill="#ffffff"/>
+  <text x="460" y="36" text-anchor="middle" font-size="19" font-weight="600" fill="#111827">解码阶段算术强度，三种结构离平衡点有多远</text>
+  <text x="460" y="60" text-anchor="middle" font-size="13" fill="#6b7280">每读一个字节能完成多少次运算，横轴为对数刻度，虚线是 H800 约 295 的硬件平衡点</text>
+
+  <!-- axis, log scale from 1 to 1000 -->
+  <g stroke="#e2e8f0" stroke-width="1">
+    <line x1="250" y1="110" x2="250" y2="450"/>
+    <line x1="370" y1="110" x2="370" y2="450"/>
+    <line x1="490" y1="110" x2="490" y2="450"/>
+    <line x1="610" y1="110" x2="610" y2="450"/>
+    <line x1="730" y1="110" x2="730" y2="450"/>
+    <line x1="850" y1="110" x2="850" y2="450"/>
+  </g>
+  <g font-size="12" fill="#64748b" text-anchor="middle">
+    <text x="250" y="472">1</text>
+    <text x="370" y="472">4</text>
+    <text x="490" y="472">16</text>
+    <text x="610" y="472">64</text>
+    <text x="730" y="472">256</text>
+    <text x="850" y="472">1024</text>
+  </g>
+  <text x="550" y="500" text-anchor="middle" font-size="12" fill="#94a3b8">算术强度，FLOPs / Byte（对数刻度）</text>
+
+  <!-- balance point line at 295, x = 250 + 200*log10(295) ~ 744 -->
+  <line x1="744" y1="100" x2="744" y2="450" stroke="#dc2626" stroke-width="2" stroke-dasharray="6 5"/>
+  <text x="744" y="92" text-anchor="middle" font-size="12" font-weight="600" fill="#dc2626">295 平衡点</text>
+
+  <!-- MHA bar: value 1 -> x=250 -->
+  <g>
+    <text x="238" y="160" text-anchor="end" font-size="14" font-weight="600" fill="#0f172a">MHA</text>
+    <text x="238" y="180" text-anchor="end" font-size="11" fill="#94a3b8">128 套 KV</text>
+    <rect x="250" y="146" width="6" height="34" rx="3" fill="#94a3b8"/>
+    <circle cx="253" cy="163" r="7" fill="#64748b"/>
+    <text x="268" y="168" font-size="13" font-weight="600" fill="#475569">1</text>
+  </g>
+
+  <!-- GQA bar: value 16 -> x=490 -->
+  <g>
+    <text x="238" y="250" text-anchor="end" font-size="14" font-weight="600" fill="#0f172a">GQA-8</text>
+    <text x="238" y="270" text-anchor="end" font-size="11" fill="#94a3b8">8 套 KV</text>
+    <rect x="250" y="236" width="240" height="34" rx="3" fill="#fbbf24"/>
+    <circle cx="490" cy="253" r="7" fill="#d97706"/>
+    <text x="505" y="258" font-size="13" font-weight="600" fill="#92400e">16</text>
+  </g>
+
+  <!-- MLA bar: value 242 -> x = 250 + 200*log10(242) ~ 727 -->
+  <g>
+    <text x="238" y="340" text-anchor="end" font-size="14" font-weight="600" fill="#0f172a">MLA</text>
+    <text x="238" y="360" text-anchor="end" font-size="11" fill="#94a3b8">吸收路径</text>
+    <rect x="250" y="326" width="477" height="34" rx="3" fill="#a78bfa"/>
+    <circle cx="727" cy="343" r="7" fill="#7c3aed"/>
+    <text x="660" y="338" font-size="13" font-weight="600" fill="#5b21b6">约 242</text>
+  </g>
+
+  <!-- utilization annotations -->
+  <g font-size="11.5" fill="#64748b">
+    <text x="253" y="410" text-anchor="middle">算力利用率约 0.3%</text>
+    <text x="490" y="410" text-anchor="middle">约 5%</text>
+    <text x="727" y="410" text-anchor="middle">约 82%</text>
+  </g>
+
+  <text x="460" y="536" text-anchor="middle" font-size="12" fill="#94a3b8">单请求、query_lens=1、TP=1、BF16，只看注意力核心，不含投影</text>
+</svg>

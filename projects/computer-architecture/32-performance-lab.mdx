@@ -1,15 +1,15 @@
 ---
 title: "综合实践：CPU/GPU 性能实验室"
-description: "把前十九章的 CPU、缓存、RISC-V 和 GPU 工具合成四条实验线，用 perf、模拟器和 Roofline 完成一份可复现的 CPU/GPU 性能报告。"
+description: "把前面各章的 CPU、缓存、RISC-V 和 GPU 工具合成四条实验线，用 perf、模拟器和 Roofline 完成一份可复现的 CPU/GPU 性能报告。"
 date: "2026-12-03"
-order: 19
+order: 32
 tags: ["性能实验", "perf", "IPC", "Roofline", "RISC-V", "GPU"]
 est_time: "180 分钟"
 ---
 
 ## 1 四条实验线，一份报告
 
-前面十九章给了四套工具。第 16 章用窗口模型看 CPU 的 IPC，第 17 章用 MESI 模拟器看缓存行迁移，第 15 章用 RV32I 模拟器执行指令，第 18 章用合并访问模型看 GPU 事务。现在是把它们放到同一张实验台上。
+前面各章给了四套工具。第 16 到 29 章的 CPU 微架构系列用一组模拟器看 IPC、重命名、调度和访存，第 30 章用 MESI 模拟器看缓存行迁移，第 15 章用 RV32I 模拟器执行指令，第 31 章用合并访问模型看 GPU 事务。现在是把它们放到同一张实验台上。
 
 这一章是实验课，不是新概念课。你需要做三件事。
 
@@ -191,7 +191,7 @@ perf c2c report
 
 ### 4.3 MESI 模拟器
 
-用第 17 章的 `mesi_sim.py`，跑一遍「C0 读、C1 读、C0 写、C1 读、C1 写」，记录每次操作后的状态和总线消息。
+用第 30 章的 `mesi_sim.py`，跑一遍「C0 读、C1 读、C0 写、C1 读、C1 写」，记录每次操作后的状态和总线消息。
 
 | 操作 | C0 状态 | C1 状态 | 总线消息 |
 | --- | --- | --- | --- |
@@ -225,7 +225,7 @@ riscv64-unknown-elf-objdump -d sum.o
 
 ## 6 实验线 D：GPU
 
-用第 18 章的 `coalescing.py`，算 `stride=1, 2, 4, 8, 32` 的 sector 数和效率。
+用第 31 章的 `coalescing.py`，算 `stride=1, 2, 4, 8, 32` 的 sector 数和效率。
 
 | stride | sector 数 | 传输字节 | 效率 |
 | --- | --- | --- | --- |

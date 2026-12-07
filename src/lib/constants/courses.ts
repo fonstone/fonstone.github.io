@@ -93,7 +93,7 @@ export const COURSES: CourseMeta[] = [
     title: "计算机体系结构：从程序到芯片",
     shortTitle: "计算机体系结构",
     description:
-      "从一行 C 代码出发，先建立性能、指令集、流水线和缓存的坐标系，再深入 RISC-V 特权级、CPU 乱序微结构、缓存一致性与 NUMA、GPU SM 与 Tensor Core，最后用模拟器和 perf 完成 CPU/GPU 性能实验。",
+      "从一行 C 代码出发，先建立性能、指令集、流水线和缓存的坐标系，再用 14 章深入 CPU 微架构（含 9 组交互演示），最后覆盖 RISC-V 特权级、缓存一致性与 NUMA、GPU SM 与 Tensor Core，并用模拟器和 perf 完成 CPU/GPU 性能实验。",
     hub: "computer-systems",
     track: "architecture",
     level: "入门",
@@ -107,7 +107,7 @@ export const COURSES: CourseMeta[] = [
       "能画出一条指令在五级流水线中的时序，解释冒险、转发和停顿",
       "能写出缓存模拟器，用 AMAT 和命中率解释程序快慢",
       "能写一个 RV32I 子集模拟器，解释特权级、陷阱和 Sv39 页表",
-      "能解释乱序 CPU 的前端、ROB、发射队列和访存队列如何共同决定 IPC",
+      "能沿指令流动方向解释乱序 CPU 的前端、重命名、调度、ROB、访存和缓存如何共同决定 IPC",
       "能解释 MESI/MOESI、NUMA 和 GPU warp 调度对多核与 GPU 性能的影响",
       "能完成一份基于 perf stat 与 Roofline 的 CPU/GPU 性能实验报告",
     ],

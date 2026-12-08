@@ -87,6 +87,61 @@ test("composeEdition batches by category and merges items", async () => {
   assert.equal(result.edition.brief.itemIds.length, 4);
 });
 
+const deepCandidate = {
+  ...baseCandidate,
+  id: "deep-1",
+  categories: ["infra-agent"],
+  title: "Long context attention architecture and KV cache tradeoffs",
+  content: "attention cache pipeline memory bandwidth latency throughput ".repeat(120),
+};
+
+const shortInfraCandidate = {
+  ...baseCandidate,
+  id: "short-1",
+  categories: ["infra-agent"],
+  title: "Framework update",
+  excerpt: "A small framework update was released.",
+};
+
+test("buildBatchPrompt marks deep infra candidates and asks for priority", () => {
+  const prompt = buildBatchPrompt({
+    date: "2026-12-08",
+    category: "infra-agent",
+    candidates: [deepCandidate, shortInfraCandidate],
+  });
+  assert.match(prompt, /深度提示：是/);
+  assert.match(prompt, /深度提示：否/);
+  assert.match(prompt, /深度候选优先/);
+});
+
+test("composeEdition tags deep infra items and puts them first", async () => {
+  const mixed = [candidates[0], candidates[1], deepCandidate, candidates[3]];
+  const runModel = async (prompt) => {
+    const candidate = mixed.find((item) => prompt.includes(item.id));
+    return JSON.stringify({ items: [fakeItem(candidate.id, candidate.categories[0])] });
+  };
+  const result = await composeEdition({ date: "2026-12-08", candidates: mixed, runModel });
+  const infraItems = result.edition.items.filter((item) => item.category === "infra-agent");
+  assert.equal(infraItems[0].candidateId, "deep-1");
+  assert.equal(infraItems[0].tags[0], "深度");
+  assert.equal(result.edition.brief.itemIds.includes("deep-1"), true);
+});
+
+test("composeEdition retries when a deep candidate exists but none is selected", async () => {
+  let calls = 0;
+  const runModel = async () => {
+    calls++;
+    return JSON.stringify({ items: [fakeItem("short-1", "infra-agent")] });
+  };
+  const result = await composeEdition({
+    date: "2026-12-08",
+    candidates: [deepCandidate, shortInfraCandidate],
+    runModel,
+  });
+  assert.equal(calls, 2);
+  assert.equal(result.edition.status, "thin");
+});
+
 test("composeEdition chunks a category into batches of at most three", async () => {
   const hardtech = Array.from({ length: 4 }, (_, index) => ({
     ...baseCandidate,
@@ -175,7 +230,7 @@ test("composeEdition retries a batch on validation errors", async () => {
   assert.equal(result.edition.items.length, 4);
 });
 
-test("composeEdition rejects an unknown candidateId after retry", async () => {
+test("composeEdition skips batches with an unknown candidateId after retry", async () => {
   let calls = 0;
   const runModel = async () => {
     calls++;
@@ -183,22 +238,35 @@ test("composeEdition rejects an unknown candidateId after retry", async () => {
       items: [{ ...fakeItem("missing", "hardtech") }],
     });
   };
-  await assert.rejects(
-    () => composeEdition({ date: "2026-12-07", candidates, runModel }),
-    /candidateId 不存在/
-  );
-  assert.equal(calls, 2);
+  const result = await composeEdition({ date: "2026-12-07", candidates, runModel });
+  assert.equal(calls, 8);
+  assert.equal(result.edition.status, "thin");
+  assert.match(result.edition.notes, /批次生成失败/);
 });
 
-test("composeEdition does not retry a model process error", async () => {
+test("composeEdition skips a failed category and keeps the others", async () => {
+  const runModel = async (prompt) => {
+    if (prompt.includes("kla-1")) throw new Error("模型进程失败");
+    const candidate = candidates.find((item) => prompt.includes(item.id));
+    return JSON.stringify({ items: [fakeItem(candidate.id, candidate.categories[0])] });
+  };
+  const result = await composeEdition({ date: "2026-12-08", candidates, runModel });
+  assert.equal(result.edition.status, "thin");
+  assert.match(result.edition.notes, /硬科技落地.*批次生成失败/);
+});
+
+test("composeEdition skips a batch on a model process error", async () => {
   let calls = 0;
   const runModel = async () => {
     calls++;
     throw new Error("模型调用超时");
   };
-  await assert.rejects(
-    () => composeEdition({ date: "2026-12-07", candidates: [candidates[0]], runModel }),
-    /模型调用超时/
-  );
+  const result = await composeEdition({
+    date: "2026-12-07",
+    candidates: [candidates[0]],
+    runModel,
+  });
   assert.equal(calls, 1);
+  assert.equal(result.edition.status, "thin");
+  assert.match(result.edition.notes, /批次生成失败/);
 });

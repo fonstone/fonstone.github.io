@@ -37,6 +37,11 @@ function ItemCard({ item }: { item: AiDailyItem }) {
     >
       <div className="flex flex-wrap items-center gap-2">
         <CategoryBadge category={item.category} />
+        {item.tags.includes("深度") && (
+          <span className="rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-medium text-white dark:bg-indigo-500">
+            深度
+          </span>
+        )}
         <span className="rounded-full border border-slate-200 px-2 py-0.5 text-[10px] text-slate-500 dark:border-slate-700 dark:text-slate-400">
           {item.evidence}
         </span>

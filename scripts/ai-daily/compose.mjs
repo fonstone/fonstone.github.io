@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { AI_DAILY_CATEGORIES } from "./sources.mjs";
 import { stableId } from "./normalize.mjs";
+import { isDeepCandidate } from "./score.mjs";
 import { validateBatchItems } from "./validate.mjs";
 
 const EVIDENCE = [
@@ -96,6 +97,7 @@ export function buildBatchPrompt({ date, category, candidates }) {
 来源：${candidate.sourceName}
 日期：${candidate.publishedAt || "未披露"}
 栏目提示：${(candidate.categories ?? []).join(", ")}
+${category === "infra-agent" ? `深度提示：${isDeepCandidate(candidate) ? "是" : "否"}` : ""}
 链接：${candidate.url}
 摘要：${truncate(candidate.excerpt || candidate.content, 800)}
 </candidate>`;
@@ -136,6 +138,7 @@ export function buildBatchPrompt({ date, category, candidates }) {
 5. 只输出 ${meta.label} 栏目的条目，最多 3 条。没有达标内容就返回 { "items": [] }。
 6. 每条 summary 150 到 450 字。研究类条目先写它改了什么设计取舍，再写实验条件和结果。
 7. keyFacts 一到三条，值写具体事实，不写形容词。
+${category === "infra-agent" ? `8. 深度候选优先。本批有深度候选时，至少选 1 条深度，其余名额再选短讯。深度条目 summary 写 400 到 600 字，按机制、数字、取舍三段组织；短讯 150 到 300 字。深度条目的 tags 第一个写“深度”。` : ""}
 
 候选材料：
 ${candidateBlocks}`;
@@ -281,9 +284,42 @@ async function composeBatch({ date, category, candidates, modelRunner }) {
     return normalized;
   };
 
+  const decorateDeep = (items) => {
+    for (const item of items) {
+      const candidate = allowed.get(item.candidateId);
+      if (!candidate || !isDeepCandidate(candidate)) continue;
+      item.tags = ["深度", ...item.tags.filter((tag) => tag !== "深度")].slice(0, 4);
+    }
+    return items;
+  };
+
+  const hasDeepCandidate = category === "infra-agent" && candidates.some(isDeepCandidate);
+
   const firstRaw = await modelRunner(prompt);
   try {
-    return { category, raw: firstRaw, items: parseAndValidate(firstRaw) };
+    const firstItems = decorateDeep(parseAndValidate(firstRaw));
+    if (!hasDeepCandidate || firstItems.some((item) => item.tags.includes("深度"))) {
+      return { category, raw: firstRaw, items: firstItems };
+    }
+
+    const deepPrompt = `${prompt}
+
+本批有深度候选，但上一次没有选出深度条目。请至少选一条带“深度提示：是”的候选，深度条目 tags 第一个写“深度”，summary 按机制、数字、取舍写 400 到 600 字。
+上一次输出：
+${String(firstRaw).slice(0, 6000)}
+
+请只输出修正后的 JSON 对象。`;
+    try {
+      const secondRaw = await modelRunner(deepPrompt);
+      return {
+        category,
+        raw: `${firstRaw}\n---\n${secondRaw}`,
+        items: decorateDeep(parseAndValidate(secondRaw)),
+      };
+    } catch {
+      // 深度重试失败时保留第一轮的短讯，不拖垮整期。
+      return { category, raw: firstRaw, items: firstItems };
+    }
   } catch (firstError) {
     const repairPrompt = `${prompt}
 
@@ -296,7 +332,7 @@ ${String(firstRaw).slice(0, 6000)}
     return {
       category,
       raw: `${firstRaw}\n---\n${secondRaw}`,
-      items: parseAndValidate(secondRaw),
+      items: decorateDeep(parseAndValidate(secondRaw)),
     };
   }
 }
@@ -305,6 +341,7 @@ export async function composeEdition({ date, candidates, runModel }) {
   const modelRunner = runModel ?? ((prompt) => runComposer({ prompt }));
   const groups = groupByCategory(candidates);
   const batches = [];
+  const failures = [];
   const items = [];
   const seen = new Set();
 
@@ -312,12 +349,21 @@ export async function composeEdition({ date, candidates, runModel }) {
     const batchCandidates = groups.get(category) ?? [];
     for (let offset = 0; offset < batchCandidates.length; offset += 3) {
       const chunk = batchCandidates.slice(offset, offset + 3);
-      const batch = await composeBatch({
-        date,
-        category,
-        candidates: chunk,
-        modelRunner,
-      });
+      let batch;
+      try {
+        batch = await composeBatch({
+          date,
+          category,
+          candidates: chunk,
+          modelRunner,
+        });
+      } catch (error) {
+        failures.push({
+          category,
+          message: error instanceof Error ? error.message : String(error),
+        });
+        continue;
+      }
       batches.push(batch);
       for (const item of batch.items) {
         if (seen.has(item.candidateId)) continue;
@@ -329,14 +375,29 @@ export async function composeEdition({ date, candidates, runModel }) {
     }
   }
 
-  items.sort(
-    (a, b) =>
-      CATEGORY_ORDER.indexOf(a.category) - CATEGORY_ORDER.indexOf(b.category)
-  );
+  items.sort((a, b) => {
+    const categoryDiff =
+      CATEGORY_ORDER.indexOf(a.category) - CATEGORY_ORDER.indexOf(b.category);
+    if (categoryDiff !== 0) return categoryDiff;
+    const deepA = a.tags?.includes("深度") ? 1 : 0;
+    const deepB = b.tags?.includes("深度") ? 1 : 0;
+    return deepB - deepA;
+  });
 
   const raw = batches
     .map((batch) => `## ${batch.category}\n${batch.raw}`)
     .join("\n\n");
+  const failureLabels = [
+    ...new Set(
+      failures.map(
+        (failure) => AI_DAILY_CATEGORIES[failure.category]?.label ?? failure.category
+      )
+    ),
+  ];
+  const failureNote =
+    failureLabels.length > 0
+      ? `${failureLabels.join("、")} 批次生成失败，相关栏目可能为空。`
+      : "";
 
   if (items.length < 4) {
     return {
@@ -344,7 +405,7 @@ export async function composeEdition({ date, candidates, runModel }) {
         status: "thin",
         brief: { intro: "", itemIds: [] },
         items: [],
-        notes: "今天没有达到 4 条门槛的条目。",
+        notes: `今天没有达到 4 条门槛的条目。${failureNote}`,
       },
       raw,
     };
@@ -372,7 +433,7 @@ export async function composeEdition({ date, candidates, runModel }) {
         itemIds: briefItems.map((item) => item.candidateId),
       },
       items,
-      notes: "本期条目来自公开来源，厂商自述、客户案例、论文预印本和独立分析已分别标注。",
+      notes: `本期条目来自公开来源，厂商自述、客户案例、论文预印本和独立分析已分别标注。${failureNote}`,
     },
     raw,
   };

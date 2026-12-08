@@ -1,0 +1,624 @@
+{
+  "date": "2026-12-08",
+  "generatedAt": "2026-12-08T23:34:24+08:00",
+  "windowStart": "2026-12-06T21:01:50+08:00",
+  "windowEnd": "2026-12-08T23:34:24+08:00",
+  "status": "ok",
+  "mode": "model",
+  "brief": {
+    "intro": "今天看 4 条，覆盖硬科技落地、生产系统、AI Infra 与 Agent、芯片微架构。",
+    "itemIds": [
+      "2026-12-08-69f31ef03c",
+      "2026-12-08-d5879008f1",
+      "2026-12-08-e8e859422a",
+      "2026-12-08-3f708a7f27"
+    ]
+  },
+  "items": [
+    {
+      "category": "hardtech",
+      "title": "PDF Solutions 发布 Exensio Aurora 重构半导体分析平台架构",
+      "summary": "PDF Solutions 在 CONNECT 2026 大会上发布新一代分析平台 Exensio Aurora，把 AI 引入半导体制造数据分析链路。执行副总裁兼联合创始人 Kimon Michaels 介绍，平台从数据层开始重新设计，向上经过分布式计算层和 agentic AI 层，延伸到部署在产线工具所在边缘侧。公司把这次发布同时当作向客户征集意见的请求，希望客户指出哪些设计做对了、哪些需要改进。客户部署规模、性能指标和实际案例目前尚未披露，公司提到 AI agent 在产线上运行还缺少护栏，这是平台架构需要解决的问题。",
+      "why": "agentic AI 层进入产线分析工具值得跟踪",
+      "company": "PDF Solutions",
+      "scenario": "半导体制造数据分析与缺陷检测",
+      "deployment": "部署在半导体制造数据分析链路，包括产线工具侧边缘部署",
+      "evidence": "厂商发布",
+      "proof": "厂商自述",
+      "keyFacts": [
+        {
+          "label": "发布场合",
+          "value": "PDF Solutions CONNECT 2026 大会"
+        },
+        {
+          "label": "平台架构",
+          "value": "数据层、分布式计算层、agentic AI 层到边缘部署"
+        },
+        {
+          "label": "发言人",
+          "value": "执行副总裁兼联合创始人 Kimon Michaels"
+        }
+      ],
+      "tags": [
+        "深度",
+        "半导体制造",
+        "分析平台",
+        "agentic AI"
+      ],
+      "id": "2026-12-08-69f31ef03c",
+      "sourceName": "Semiconductor Engineering",
+      "sourceUrl": "https://semiengineering.com/re-architecting-analytics-around-workflows-semiconductor-specific-compute-engine/",
+      "publishedAt": "2026-12-08T08:02:23.000Z",
+      "related": [],
+      "score": 51
+    },
+    {
+      "category": "hardtech",
+      "title": "多模态机器学习捕捉半导体器件边缘失效模式",
+      "summary": "半导体制造中的离群检测正在从单参数统计转向多参数联合分析。文章指出，最关键的离群项来自多个参数之间的细微相互作用，传统部件平均测试和统计过程控制难以覆盖。多变量机器学习能识别这类方法漏掉的边缘器件和新出现失效模式，深表示学习和变分自编码器可以在不依赖人工标注数据集的情况下发现时序数据中的隐藏异常。这类方法要扩大规模，需要把制造、检测、电测和现场可靠性数据整合起来，并保持元数据一致，同时保留人工监督。文章没有给出具体厂商、产线部署规模或量化指标，结论属于行业分析，实际落地效果有待验证。",
+      "why": "多参数联合检测补上传统统计方法的盲区",
+      "company": "未披露",
+      "scenario": "半导体离群检测与可靠性筛选",
+      "deployment": "未披露",
+      "evidence": "独立分析",
+      "proof": "未披露",
+      "keyFacts": [
+        {
+          "label": "方法能力",
+          "value": "多变量机器学习识别部件平均测试和统计过程控制漏掉的边缘器件"
+        },
+        {
+          "label": "数据要求",
+          "value": "整合制造、检测、电测与现场可靠性数据并保持元数据一致"
+        },
+        {
+          "label": "标注需求",
+          "value": "变分自编码器无需人工标注数据集"
+        }
+      ],
+      "tags": [
+        "离群检测",
+        "机器学习",
+        "半导体可靠性"
+      ],
+      "id": "2026-12-08-5cd7e94eb8",
+      "sourceName": "Semiconductor Engineering",
+      "sourceUrl": "https://semiengineering.com/new-frontiers-in-multimodal-analytics/",
+      "publishedAt": "2026-12-08T08:02:25.000Z",
+      "related": [],
+      "score": 49
+    },
+    {
+      "category": "hardtech",
+      "title": "先进检测与量测向前段工艺控制延伸",
+      "summary": "前段工艺控制的目标是在晶圆进入后续工序之前发现缺陷、非均匀性和工艺漂移，避免在制品价值累积后扩大良率风险。文章指出，背后的缺陷和工艺变异正变得更小、更多样、更难解读，行业处在转折点。AI 需求正在加快 gate-all-around 逻辑和先进存储尤其是高带宽存储器的制造技术路线图，检测与量测因此需要向前段控制延伸，让制造商在晶圆流转到更多工序前完成调查。文章没有给出具体公司、部署案例或量化指标，属于行业趋势分析，相关技术在 AI 芯片量产中的实际效果尚无独立验证。",
+      "why": "AI 芯片路线图加压前段检测环节",
+      "company": "未披露",
+      "scenario": "前段工艺控制中的缺陷检测与量测",
+      "deployment": "未披露",
+      "evidence": "独立分析",
+      "proof": "未披露",
+      "keyFacts": [
+        {
+          "label": "驱动因素",
+          "value": "AI 需求加快 gate-all-around 逻辑和高带宽存储器制造路线图"
+        },
+        {
+          "label": "风险点",
+          "value": "缺陷和工艺变异更小更多样更难解读"
+        }
+      ],
+      "tags": [
+        "工艺控制",
+        "检测量测",
+        "先进制程"
+      ],
+      "id": "2026-12-08-1622c8b0b5",
+      "sourceName": "Semiconductor Engineering",
+      "sourceUrl": "https://semiengineering.com/extending-advanced-inspection-and-metrology-into-front-end-process-control/",
+      "publishedAt": "2026-12-08T08:06:41.000Z",
+      "related": [],
+      "score": 45
+    },
+    {
+      "category": "production",
+      "title": "AWS 在 SageMaker AI 上开放大模型提示前缀缓存用法",
+      "summary": "AWS 在 Amazon SageMaker AI 上演示如何为大模型推理启用提示缓存。做法是推理引擎把提示前缀算出的 KV 中间状态保存下来，后续以相同前缀开头的请求直接复用，命中缓存就跳过这段前缀的 prefill 计算，从而降低 TTFT 并腾出 GPU 算力处理更多请求。文章强调前缀缓存是推理引擎自身的属性，并非托管模型 API 独有，当提示共享较长的系统指令、工具 schema 或 few-shot 片段时，没有前缀缓存的引擎每次请求都要对同样几千个 token 重跑 prefill，重复支付 GPU 时间。文中给出了在 SageMaker 上结合其 SGL 推理引擎的具体用法。限制在于该摘要未披露任何量化指标，例如 TTFT 降幅、缓存命中率或成本变化，实际收益取决于业务提示中可共享前缀的长度和占比，需要读者自行实测。",
+      "why": "把前缀缓存从托管 API 专属的认知拉回推理引擎层面，自建推理服务同样适用",
+      "company": "AWS",
+      "scenario": "LLM 推理服务优化",
+      "deployment": "Amazon SageMaker AI 托管推理环境",
+      "evidence": "厂商发布",
+      "proof": "厂商自述",
+      "keyFacts": [
+        {
+          "label": "缓存机制",
+          "value": "复用提示前缀的 KV 状态，命中后跳过该前缀的 prefill 计算"
+        },
+        {
+          "label": "收益点",
+          "value": "降低 TTFT 并释放 GPU 算力承接更多请求"
+        },
+        {
+          "label": "落地平台",
+          "value": "Amazon SageMaker AI，结合其 SGL 推理引擎"
+        }
+      ],
+      "tags": [
+        "深度",
+        "LLM 推理",
+        "提示缓存",
+        "SageMaker"
+      ],
+      "id": "2026-12-08-d5879008f1",
+      "sourceName": "AWS Machine Learning",
+      "sourceUrl": "https://aws.amazon.com/blogs/machine-learning/how-to-use-prompt-caching-for-llms-on-amazon-sagemaker-ai/",
+      "publishedAt": "2026-12-07T16:19:03.000Z",
+      "related": [],
+      "score": 48
+    },
+    {
+      "category": "production",
+      "title": "SageMaker HyperPod EKS 把训练部署和监控整合进 Studio",
+      "summary": "AWS 为 SageMaker HyperPod 的 EKS 编排模式补齐了一套开发者体验能力，把训练作业提交、模型部署和可观测性直接放进 SageMaker Studio 这一网页版机器学习 IDE。HyperPod 面向生成式 AI 模型开发，覆盖训练、微调和推理，可在数千个 AI 加速器上扩展，同时支持 Amazon EKS 和 Slurm 两种编排方式，并持续监控集群健康状态、自动替换故障节点让负载恢复。这次更新把训练提交、部署和观测三个环节整合进同一个网页界面。限制在于这是厂商功能发布公告，摘要未披露任何性能基准或客户采用数据，训练提交和部署的实际体验仍需使用者自行验证。",
+      "why": "HyperPod 用户可在 Studio 内一站式提交训练、部署模型和查看监控",
+      "company": "AWS",
+      "scenario": "大规模模型训练与部署的平台工程",
+      "deployment": "Amazon SageMaker HyperPod 配合 Amazon EKS 编排，通过 SageMaker Studio 使用",
+      "evidence": "厂商发布",
+      "proof": "厂商自述",
+      "keyFacts": [
+        {
+          "label": "新增能力",
+          "value": "训练作业提交、模型部署和可观测性进入 SageMaker Studio"
+        },
+        {
+          "label": "编排支持",
+          "value": "Amazon EKS 与 Slurm 两种方式"
+        },
+        {
+          "label": "扩展规模",
+          "value": "面向数千个 AI 加速器，自动替换故障节点"
+        }
+      ],
+      "tags": [
+        "深度",
+        "MLOps",
+        "SageMaker",
+        "模型训练"
+      ],
+      "id": "2026-12-08-82090ae505",
+      "sourceName": "AWS Machine Learning",
+      "sourceUrl": "https://aws.amazon.com/blogs/machine-learning/introducing-training-model-deployment-and-observability-capabilities-for-sagemaker-hyperpod-eks-in-sagemaker-studio/",
+      "publishedAt": "2026-12-07T21:20:42.000Z",
+      "related": [],
+      "score": 40
+    },
+    {
+      "category": "production",
+      "title": "CNX 基于Amazon Bedrock 搭建受治理的企业 AI 助手 Dwight",
+      "summary": "美国天然气生产商 CNX Resources 在 AWS 合作伙伴 Pariveda 协助下，基于 Amazon Bedrock 搭建了受治理的企业 AI，首个落地应用是名为 Dwight 的 AI 助手。此前约 800 名员工和顾问要在多 TB 规模的 Snowflake 数据湖和约 76 TB 文档里找信息，文档超过 100 种类型，散落在约 15 个部门的上百个文档管理站点，缺一套受治理的方式把 AI 架上去，最快的找资料方式是问记得的人，人员离职就带走一块知识。2026 年 8 月 CNX 把共享 AI 基础设施投入生产，Dwight 目前有 160 名活跃用户，CNX 估算每位试点用户每年省约 99 小时。限制在于 99 小时是 CNX 自估数字，未经第三方验证，文中也未披露治理机制的具体实现和上线后的检索准确率。",
+      "why": "能源企业把 AI 铺在文档湖上的真实用户数和省时估算，规模细节完整",
+      "company": "CNX Resources",
+      "scenario": "企业知识助手与文档检索",
+      "deployment": "Amazon Bedrock，2026 年 8 月进入生产环境",
+      "evidence": "客户案例",
+      "proof": "厂商自述",
+      "keyFacts": [
+        {
+          "label": "活跃用户",
+          "value": "160 名"
+        },
+        {
+          "label": "节省时长",
+          "value": "每位试点用户每年约 99 小时，CNX 自估"
+        },
+        {
+          "label": "数据规模",
+          "value": "多 TB Snowflake 数据湖加约 76 TB 文档，100 多种类型，分布在约 15 个部门"
+        }
+      ],
+      "tags": [
+        "企业 AI",
+        "Amazon Bedrock",
+        "知识管理",
+        "客户案例"
+      ],
+      "id": "2026-12-08-6782ac7f82",
+      "sourceName": "AWS Machine Learning",
+      "sourceUrl": "https://aws.amazon.com/blogs/machine-learning/governed-ai-at-scale-how-cnx-built-dwight-on-amazon-bedrock/",
+      "publishedAt": "2026-12-07T16:20:15.000Z",
+      "related": [],
+      "score": 42
+    },
+    {
+      "category": "infra-agent",
+      "title": "Armil 用独立验证守住模型自我改进的推理栈",
+      "summary": "arXiv 上的这篇系统论文把大模型优化器放进了它自己运行和继承的那套推理基础设施，提出可验证递归自我改进系统 Armil。它改的设计取舍在于采纳门槛，此前让模型优化执行自己的内核和运行时，只用聚合指标决定是否晋升，会让静默的数值错误混进基线版本，基线一旦被污染，后续轮次的修复也会被锁死。Armil 把采纳拆成两道关卡，每次升级先由独立组件 Aritheia 做算子级验证，再由 Armil 的自动控制器批准晋升，只有通过的版本才被继承为下一轮自我改进的起点。数字方面，在服务场景里 DeepSeek V4.1 Flash 运行在八 GPU 的自托管栈上并自主改进这套栈，跨 11 个被晋升的版本持续推进，全程保住 1M token 上下文。取舍是每轮晋升都要额外付出算子验证和控制器的审批开销，换来基线不被污染和改进持续累积，摘要提到吞吐但未给出具体数值，验证开销也没有披露。结论来自论文预印本实验，尚未有第三方复现。",
+      "why": "模型改自己的推理栈会引入静默数值错误，独立加验证这个设计值得看",
+      "company": "未披露",
+      "scenario": "推理服务系统自我优化",
+      "deployment": "自托管八 GPU 推理栈，论文实验",
+      "evidence": "论文预印本",
+      "proof": "论文实验",
+      "keyFacts": [
+        {
+          "label": "运行模型",
+          "value": "DeepSeek V4.1 Flash"
+        },
+        {
+          "label": "自主改进版本数",
+          "value": "11 个被晋升版本"
+        },
+        {
+          "label": "上下文长度",
+          "value": "1M token"
+        }
+      ],
+      "tags": [
+        "深度",
+        "推理系统",
+        "自我改进",
+        "arXiv"
+      ],
+      "id": "2026-12-08-e8e859422a",
+      "sourceName": "arXiv cs.DC / cs.LG",
+      "sourceUrl": "https://arxiv.org/abs/2612.11567v1",
+      "publishedAt": "2026-12-07T17:48:31.000Z",
+      "related": [],
+      "score": 46
+    },
+    {
+      "category": "infra-agent",
+      "title": "StayPut 算清超级芯片激活卸载的三条物理极限",
+      "summary": "这篇系统论文把激活卸载放进 GH200 和 GB200 这类 CPU 与 GPU 超级芯片的训练链路里重新核算。直觉上这类芯片用 NVLink-C2C 以每方向 450 GB/s 的带宽把 GPU 连到最高 480 GB 的 LPDDR5X，把激活换出到主机内存看起来几乎没有代价。作者的取舍是把这笔账算细，用解析的事件驱动模型在四个平台上模拟三个 Transformer、每个微批次 8K 到 128K token 的负载，找出三条极限。数字上，设备到主机的传输引擎必须在前向传播期间把激活写回，长序列下 GH200 即便在四卡节点里每卡摊到 170 GB/s 的拷贝引擎也能及时释放全部激活，GB200 的 GPU 共享链路，只能释放 0.38 到 1.00 的激活，表现接近走 PCIe 的 H100。第三条是模型状态卸载后 CPU 的 Adam 步进卡在上一步最后一个梯度和下一步第一个前向算子之间，半个 Grace 跑 Llama-13B 需要 2.08 s。结论是超级芯片上卸载激活要同时受写回、CPU 步进和回读三条限制，容量规划不能只看互连带宽标称值。数据来自解析模型推算，摘要未给出真实集群实测和回读极限的完整数值。",
+      "why": "超级芯片卸载激活的带宽账被算细，三条极限改写容量规划预期",
+      "company": "未披露",
+      "scenario": "训练中的激活卸载",
+      "deployment": "解析模型覆盖四个平台，含 GH200 与 GB200",
+      "evidence": "论文预印本",
+      "proof": "论文实验",
+      "keyFacts": [
+        {
+          "label": "互连带宽",
+          "value": "NVLink-C2C 每方向 450 GB/s"
+        },
+        {
+          "label": "主机内存",
+          "value": "最高 480 GB LPDDR5X"
+        },
+        {
+          "label": "Adam 步进耗时",
+          "value": "半个 Grace 跑 Llama-13B 需 2.08 s"
+        }
+      ],
+      "tags": [
+        "深度",
+        "训练系统",
+        "显存卸载",
+        "arXiv"
+      ],
+      "id": "2026-12-08-a475578871",
+      "sourceName": "arXiv cs.DC / cs.LG",
+      "sourceUrl": "https://arxiv.org/abs/2612.11707v1",
+      "publishedAt": "2026-12-07T18:58:57.000Z",
+      "related": [],
+      "score": 44
+    },
+    {
+      "category": "infra-agent",
+      "title": "SamePath 让推理结果跨 GPU 世代与厂商位级一致",
+      "summary": "这篇论文把确定性放进了大模型推理服务的整条栈。位级一致指同一模型检查点、同一提示和同一随机种子在多次运行中产出完全相同的 token 和对数概率，这个属性支撑稳定的同策略强化学习、可复现的评测和可验证的服务。取舍上它挑战的现状是确定性在实践中很脆，调度、投机解码和并行策略在运行时层，内核和编译器在软件层，指令集和张量核心在硬件层，任何一处变化都会破坏一致，导致运行时特性、模型家族、GPU 世代或硬件厂商一换就失效。SamePath 的做法是把确定性做成跨运行时和跨硬件的全栈属性，作者称其为首个在 GPU 世代和厂商之间都保持位级一致的推理服务系统。对强化学习训练和推理验证这类场景，跨硬件一致意味着结果可以在不同机器上对齐核对。摘要没有给出性能开销、支持的硬件范围和具体模型规模，这些工程代价需要读原文确认。证据等级为论文预印本实验，结论未经第三方复现。",
+      "why": "跨硬件位级一致是强化学习训练和可验证服务的地基，这篇给出全栈路径",
+      "company": "未披露",
+      "scenario": "大模型推理服务",
+      "deployment": "论文实验，跨 GPU 世代与厂商",
+      "evidence": "论文预印本",
+      "proof": "论文实验",
+      "keyFacts": [
+        {
+          "label": "一致级别",
+          "value": "token 和对数概率位级一致"
+        },
+        {
+          "label": "覆盖层",
+          "value": "调度、投机解码、并行、内核、编译器、指令集与张量核心"
+        }
+      ],
+      "tags": [
+        "深度",
+        "推理系统",
+        "确定性",
+        "arXiv"
+      ],
+      "id": "2026-12-08-1eba4d4817",
+      "sourceName": "arXiv cs.DC / cs.LG",
+      "sourceUrl": "https://arxiv.org/abs/2612.11575v1",
+      "publishedAt": "2026-12-07T17:53:07.000Z",
+      "related": [],
+      "score": 44
+    },
+    {
+      "category": "microarchitecture",
+      "title": "跨层解析模型把大模型推理的每 token 成本拆到架构系统与硬件三层",
+      "summary": "这项研究改变了推理基础设施成本核算的设计取舍，把过去分散在不同层的架构、系统和硬件参数统一到一套步长时间、吞吐量和成本方程中，从摊销资本支出、运营支出和利用率直接推出每 token 成本，可以评估 GPU、光学互连和 CXL 内存等不同基础设施下的 token 定价底线。实验条件是基于 DeepSeek 公开数据构建模型。结果显示，模型复现 DeepSeek-V3/R1 生产部署的每 GPU 吞吐量和每 token 成本，误差约 7%；与另外十篇论文的十四项结果对比，模型较接近地复现了 KV 量化、MLA 等结果。限制在于候选摘要截断，未披露光学和 CXL 链路的具体数值结果，也未披露模型实现是否开源，且复现精度建立在 DeepSeek 公开数据这一单一基准上。",
+      "why": "每 token 成本模型对上 DeepSeek 生产数据，误差约 7%，算账有依据",
+      "company": "未披露",
+      "scenario": "大模型推理基础设施成本核算与硬件选型",
+      "deployment": "分析模型，用于对比 GPU、光学互连和 CXL 内存基础设施的 token 成本",
+      "evidence": "论文预印本",
+      "proof": "论文实验",
+      "keyFacts": [
+        {
+          "label": "验证基准",
+          "value": "DeepSeek-V3/R1 生产部署"
+        },
+        {
+          "label": "复现误差",
+          "value": "约 7%"
+        },
+        {
+          "label": "对比范围",
+          "value": "十篇论文的十四项结果"
+        }
+      ],
+      "tags": [
+        "深度",
+        "LLM推理",
+        "成本模型",
+        "CXL"
+      ],
+      "id": "2026-12-08-3f708a7f27",
+      "sourceName": "arXiv cs.AR",
+      "sourceUrl": "https://arxiv.org/abs/2612.10291v1",
+      "publishedAt": "2026-12-07T04:01:27.000Z",
+      "related": [],
+      "score": 46
+    },
+    {
+      "category": "microarchitecture",
+      "title": "Accordion 页表架构利用小段连续物理内存提升地址翻译局部性",
+      "summary": "这项研究改变了虚拟内存优化的设计取舍。已有方案普遍依赖物理连续性，靠大页或哈希页表等连续页表结构降低翻译开销，但大块连续内存区域在生产服务器上稀缺，这些颠覆性方案也因此在真实处理器中难以落地。论文提出 Accordion 页表架构，把优化对象对准几十 KB 量级的小段连续内存，这类小段连续性在生产服务器中可靠地大量存在，以此增强基数页表的地址翻译局部性，覆盖数据中心内存容量增长和内存密集型负载带来的翻译成本压力。限制是候选摘要截断，未披露具体实验平台、页表遍历延迟、TLB 命中率等量化结果，也未披露该设计进入真实处理器的路径和代价。",
+      "why": "页表优化换到生产服务器真实存在的小段连续内存，落地性变强",
+      "company": "未披露",
+      "scenario": "数据中心虚拟内存地址翻译",
+      "deployment": "虚拟内存子系统的页表结构，横跨操作系统与硬件",
+      "evidence": "论文预印本",
+      "proof": "论文实验",
+      "keyFacts": [
+        {
+          "label": "利用对象",
+          "value": "几十 KB 量级的小段物理连续内存"
+        },
+        {
+          "label": "设计动机",
+          "value": "生产服务器中大块连续内存区域稀缺"
+        },
+        {
+          "label": "方案名称",
+          "value": "Accordion 页表架构"
+        }
+      ],
+      "tags": [
+        "深度",
+        "虚拟内存",
+        "页表",
+        "TLB"
+      ],
+      "id": "2026-12-08-ee7777fd55",
+      "sourceName": "arXiv cs.AR",
+      "sourceUrl": "https://arxiv.org/abs/2612.10432v1",
+      "publishedAt": "2026-12-07T06:37:45.000Z",
+      "related": [],
+      "score": 36
+    },
+    {
+      "category": "microarchitecture",
+      "title": "列配对公共子表达式量化让常量矩阵乘的压缩比可以调节",
+      "summary": "这项研究改变了训练后量化的设计取舍。常规做法是先选定目标数据类型，再把参数量化到该类型的取值范围，压缩比由所选类型决定，选定后无法调节。论文针对模型的矩阵乘层提出基于公共子表达式消除的码本式量化方法，通过量化常量矩阵来增加公共子表达式的数量，从而提高压缩比，码本式设计让压缩比可以通过两个参数调节，量化形式的数据类型选择也保持灵活，可以覆盖非常规和常规类型。限制是候选摘要截断，未披露目标模型、压缩比数值、精度损失和延迟改善等实验结果，也未披露面向的硬件平台。",
+      "why": "量化压缩比从固定变为可调，常量矩阵乘硬件实现有新取舍",
+      "company": "未披露",
+      "scenario": "AI 推理模型压缩与矩阵乘加速",
+      "deployment": "面向推理模型矩阵乘层的量化方法",
+      "evidence": "论文预印本",
+      "proof": "论文实验",
+      "keyFacts": [
+        {
+          "label": "作用范围",
+          "value": "模型矩阵乘层的常量矩阵"
+        },
+        {
+          "label": "压缩比调节",
+          "value": "通过两个参数调节"
+        },
+        {
+          "label": "方法基础",
+          "value": "公共子表达式消除"
+        }
+      ],
+      "tags": [
+        "深度",
+        "训练后量化",
+        "矩阵乘",
+        "模型压缩"
+      ],
+      "id": "2026-12-08-0971db0dbe",
+      "sourceName": "arXiv cs.AR",
+      "sourceUrl": "https://arxiv.org/abs/2612.10603v1",
+      "publishedAt": "2026-12-07T08:32:53.000Z",
+      "related": [],
+      "score": 34
+    }
+  ],
+  "stats": {
+    "candidates": 12,
+    "selected": 12,
+    "sourcesOk": 25,
+    "sourcesTotal": 27
+  },
+  "sourceHealth": [
+    {
+      "id": "kla",
+      "ok": true,
+      "count": 10,
+      "error": ""
+    },
+    {
+      "id": "semiengineering",
+      "ok": true,
+      "count": 10,
+      "error": ""
+    },
+    {
+      "id": "ieee-spectrum-ai",
+      "ok": true,
+      "count": 30,
+      "error": ""
+    },
+    {
+      "id": "nvidia",
+      "ok": true,
+      "count": 18,
+      "error": ""
+    },
+    {
+      "id": "openai",
+      "ok": true,
+      "count": 30,
+      "error": ""
+    },
+    {
+      "id": "anthropic",
+      "ok": true,
+      "count": 1,
+      "error": ""
+    },
+    {
+      "id": "google-ai",
+      "ok": true,
+      "count": 20,
+      "error": ""
+    },
+    {
+      "id": "deepmind",
+      "ok": true,
+      "count": 30,
+      "error": ""
+    },
+    {
+      "id": "aws-ml",
+      "ok": true,
+      "count": 20,
+      "error": ""
+    },
+    {
+      "id": "meta-engineering",
+      "ok": true,
+      "count": 9,
+      "error": ""
+    },
+    {
+      "id": "netflix",
+      "ok": true,
+      "count": 10,
+      "error": ""
+    },
+    {
+      "id": "cloudflare",
+      "ok": true,
+      "count": 20,
+      "error": ""
+    },
+    {
+      "id": "databricks",
+      "ok": true,
+      "count": 10,
+      "error": ""
+    },
+    {
+      "id": "hf-blog",
+      "ok": false,
+      "count": 0,
+      "error": "fetch failed"
+    },
+    {
+      "id": "pytorch",
+      "ok": true,
+      "count": 10,
+      "error": ""
+    },
+    {
+      "id": "langchain",
+      "ok": true,
+      "count": 30,
+      "error": ""
+    },
+    {
+      "id": "hf-papers",
+      "ok": false,
+      "count": 0,
+      "error": "fetch failed"
+    },
+    {
+      "id": "arxiv-infra",
+      "ok": true,
+      "count": 30,
+      "error": ""
+    },
+    {
+      "id": "bair",
+      "ok": true,
+      "count": 10,
+      "error": ""
+    },
+    {
+      "id": "together",
+      "ok": true,
+      "count": 30,
+      "error": ""
+    },
+    {
+      "id": "vllm-releases",
+      "ok": true,
+      "count": 10,
+      "error": ""
+    },
+    {
+      "id": "hn",
+      "ok": true,
+      "count": 30,
+      "error": ""
+    },
+    {
+      "id": "chips-and-cheese",
+      "ok": true,
+      "count": 20,
+      "error": ""
+    },
+    {
+      "id": "arxiv-arch",
+      "ok": true,
+      "count": 30,
+      "error": ""
+    },
+    {
+      "id": "arm",
+      "ok": true,
+      "count": 6,
+      "error": ""
+    },
+    {
+      "id": "servethehome",
+      "ok": true,
+      "count": 6,
+      "error": ""
+    },
+    {
+      "id": "phoronix",
+      "ok": true,
+      "count": 30,
+      "error": ""
+    }
+  ],
+  "notes": "本期条目来自公开来源，厂商自述、客户案例、论文预印本和独立分析已分别标注。"
+}

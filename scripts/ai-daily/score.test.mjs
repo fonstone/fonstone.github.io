@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { dedupeItems, filterItemsByWindow, scoreItem, selectCandidates } from "./score.mjs";
+import { dedupeItems, filterItemsByWindow, isDeepCandidate, scoreItem, selectCandidates } from "./score.mjs";
 
 const make = (overrides) => ({
   id: "x",
@@ -37,6 +37,41 @@ test("scoreItem ranks production evidence above funding news", () => {
   const production = make({});
   const funding = make({ title: "AI startup raises $100M", excerpt: "Funding round announced.", url: "https://example.com/funding" });
   assert.ok(scoreItem(production, { now, windowStart }) > scoreItem(funding, { now, windowStart }));
+});
+
+test("isDeepCandidate separates mechanism articles from release notes", () => {
+  const deep = make({
+    title: "Long context attention architecture and KV cache tradeoffs",
+    content: "attention cache pipeline memory bandwidth latency throughput ".repeat(120),
+  });
+  const release = make({
+    title: "vLLM v0.34.0 release",
+    content: "kv cache throughput latency attention ".repeat(120),
+  });
+  assert.equal(isDeepCandidate(deep), true);
+  assert.equal(isDeepCandidate(release), false);
+});
+
+test("scoreItem prefers deep infra articles over short release notes", () => {
+  const now = new Date("2026-12-08T00:00:00.000Z");
+  const windowStart = new Date("2026-12-01T00:00:00.000Z");
+  const deep = make({
+    id: "deep",
+    categories: ["infra-agent"],
+    title: "Long context attention architecture",
+    content: "attention cache pipeline memory bandwidth latency throughput ".repeat(120),
+    url: "https://example.com/deep",
+  });
+  const release = make({
+    id: "release",
+    categories: ["infra-agent"],
+    title: "vLLM v0.34.0 release",
+    excerpt: "New release notes.",
+    url: "https://example.com/release",
+  });
+  assert.ok(
+    scoreItem(deep, { now, windowStart }) > scoreItem(release, { now, windowStart })
+  );
 });
 
 test("filterItemsByWindow drops items outside the collection window", () => {

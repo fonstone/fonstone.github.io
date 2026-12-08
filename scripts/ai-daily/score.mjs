@@ -67,6 +67,66 @@ const INFRA_TERMS = [
   "system",
 ];
 
+const DEEP_TERMS = [
+  "attention",
+  "kv cache",
+  "cache",
+  "pipeline",
+  "scheduler",
+  "roofline",
+  "arithmetic intensity",
+  "latency",
+  "throughput",
+  "bandwidth",
+  "memory",
+  "flops",
+  "quantization",
+  "speculative",
+  "prefill",
+  "decode",
+  "microarchitecture",
+  "interconnect",
+  "hbm",
+  "chiplet",
+  "agent",
+  "tool use",
+  "eval",
+  "architecture",
+  "mechanism",
+  "tradeoff",
+  "long context",
+  "infrastructure",
+  "offloading",
+  "superchip",
+  "write-out",
+  "read-back",
+  "self-improvement",
+  "recursive",
+  "kernel",
+  "gpu",
+  "cpu",
+  "operator",
+  "verifiable",
+  "compression",
+  "matrix multiplication",
+  "长上下文",
+  "显存",
+  "带宽",
+  "算力",
+  "注意力",
+  "量化",
+  "调度",
+  "推理",
+  "架构",
+  "取舍",
+  "瓶颈",
+  "基础设施",
+  "卸载",
+  "算子",
+  "压缩",
+  "矩阵乘",
+];
+
 const MICRO_TERMS = [
   "microarchitecture",
   "cache",
@@ -224,6 +284,21 @@ export function filterItemsByWindow(items, { windowStart, windowEnd }) {
   });
 }
 
+export function isDeepCandidate(item) {
+  const text = `${item.title ?? ""} ${item.excerpt ?? ""} ${item.content ?? ""}`.toLowerCase();
+  const hits = DEEP_TERMS.filter((term) => text.includes(term)).length;
+  const contentLength = item.content?.length ?? 0;
+  const excerptLength = item.excerpt?.length ?? 0;
+  const longForm = contentLength >= 3000 || excerptLength >= 1200;
+  const releaseTitle =
+    /\b(v?\d+\.\d+(?:\.\d+)?|release[sd]?|changelog|now available|announces?|launch(?:es|ed)?)\b/i.test(
+      item.title ?? ""
+    ) || /发布\s*v?\d|上线|更新日志|版本更新/.test(item.title ?? "");
+
+  if (releaseTitle) return false;
+  return (longForm && hits >= 4) || hits >= 8;
+}
+
 export function scoreItem(item, { now, windowStart }) {
   const haystack = `${item.title} ${item.excerpt} ${item.content}`.toLowerCase();
   let score = (item.weight ?? 0) * 2;
@@ -231,6 +306,7 @@ export function scoreItem(item, { now, windowStart }) {
   score += countHits(haystack, PRODUCTION_TERMS);
   score += countHits(haystack, INFRA_TERMS);
   score += countHits(haystack, MICRO_TERMS);
+  if (item.categories?.includes("infra-agent") && isDeepCandidate(item)) score += 8;
 
   const published = Date.parse(item.publishedAt || "");
   if (!Number.isNaN(published)) {

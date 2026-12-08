@@ -285,6 +285,7 @@ async function composeBatch({ date, category, candidates, modelRunner }) {
   };
 
   const decorateDeep = (items) => {
+    if (category !== "infra-agent") return items;
     for (const item of items) {
       const candidate = allowed.get(item.candidateId);
       if (!candidate || !isDeepCandidate(candidate)) continue;

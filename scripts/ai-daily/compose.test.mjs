@@ -127,6 +127,23 @@ test("composeEdition tags deep infra items and puts them first", async () => {
   assert.equal(result.edition.brief.itemIds.includes("deep-1"), true);
 });
 
+test("composeEdition does not tag non-infra items as deep", async () => {
+  const deepHardtech = {
+    ...deepCandidate,
+    id: "deep-hardtech",
+    categories: ["hardtech"],
+    title: "Long context semiconductor architecture",
+  };
+  const mixed = [deepHardtech, candidates[1], candidates[2], candidates[3]];
+  const runModel = async (prompt) => {
+    const candidate = mixed.find((item) => prompt.includes(item.id));
+    return JSON.stringify({ items: [fakeItem(candidate.id, candidate.categories[0])] });
+  };
+  const result = await composeEdition({ date: "2026-12-08", candidates: mixed, runModel });
+  const hardtechItem = result.edition.items.find((item) => item.candidateId === "deep-hardtech");
+  assert.equal(hardtechItem.tags.includes("深度"), false);
+});
+
 test("composeEdition retries when a deep candidate exists but none is selected", async () => {
   let calls = 0;
   const runModel = async () => {

@@ -139,7 +139,6 @@ export const AI_DAILY_EDITIONS: AiDailyEdition[] = [
           }
         ],
         "tags": [
-          "深度",
           "半导体制造",
           "分析平台",
           "agentic AI"
@@ -244,7 +243,6 @@ export const AI_DAILY_EDITIONS: AiDailyEdition[] = [
           }
         ],
         "tags": [
-          "深度",
           "LLM 推理",
           "提示缓存",
           "SageMaker"
@@ -281,7 +279,6 @@ export const AI_DAILY_EDITIONS: AiDailyEdition[] = [
           }
         ],
         "tags": [
-          "深度",
           "MLOps",
           "SageMaker",
           "模型训练"
@@ -462,7 +459,6 @@ export const AI_DAILY_EDITIONS: AiDailyEdition[] = [
           }
         ],
         "tags": [
-          "深度",
           "LLM推理",
           "成本模型",
           "CXL"
@@ -499,7 +495,6 @@ export const AI_DAILY_EDITIONS: AiDailyEdition[] = [
           }
         ],
         "tags": [
-          "深度",
           "虚拟内存",
           "页表",
           "TLB"
@@ -536,7 +531,6 @@ export const AI_DAILY_EDITIONS: AiDailyEdition[] = [
           }
         ],
         "tags": [
-          "深度",
           "训练后量化",
           "矩阵乘",
           "模型压缩"

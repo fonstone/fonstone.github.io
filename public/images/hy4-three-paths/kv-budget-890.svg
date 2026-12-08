@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="520" viewBox="0 0 900 520" font-family="'PingFang SC','Microsoft YaHei',sans-serif">
+  <rect width="900" height="520" fill="#ffffff"/>
+  <text x="450" y="36" text-anchor="middle" font-size="19" font-weight="600" fill="#111827">890 B/token 的构成</text>
+  <text x="450" y="60" text-anchor="middle" font-size="13" fill="#6b7280">40 层网络里只有 4 个源层真正存储全局状态，其余层复用</text>
+
+  <!-- Encoder section -->
+  <g>
+    <rect x="40" y="92" width="820" height="170" rx="10" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5"/>
+    <text x="60" y="120" font-size="14" font-weight="600" fill="#1e3a8a">编码段，第 2 / 8 / 14 层，三层 2 比 1 压缩</text>
+    <text x="60" y="142" font-size="11.5" fill="#475569">每层每 token 存半个条目，三层合计 1.5 个条目</text>
+
+    <rect x="60" y="160" width="440" height="46" rx="5" fill="#bfdbfe" stroke="#2563eb" stroke-width="1.4"/>
+    <text x="280" y="189" text-anchor="middle" font-size="12.5" fill="#1e3a8a">主 KV，1.5 × 288 B = 432 B</text>
+    <rect x="500" y="160" width="340" height="46" rx="5" fill="#dbeafe" stroke="#60a5fa" stroke-width="1.4"/>
+    <text x="670" y="189" text-anchor="middle" font-size="12.5" fill="#1e40af">Indexer K，1.5 × 68 B = 102 B</text>
+
+    <rect x="60" y="220" width="780" height="30" rx="5" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="450" y="241" text-anchor="middle" font-size="12.5" font-weight="600" fill="#1d4ed8">编码段小计 534 B/token</text>
+  </g>
+
+  <!-- Decoder section -->
+  <g>
+    <rect x="40" y="278" width="820" height="132" rx="10" fill="#faf5ff" stroke="#8b5cf6" stroke-width="1.5"/>
+    <text x="60" y="306" font-size="14" font-weight="600" fill="#5b21b6">解码段，第 20 层，1 比 1 不压缩</text>
+    <text x="60" y="328" font-size="11.5" fill="#475569">供第 20 到 39 层共享，只有 1 个条目</text>
+
+    <rect x="60" y="344" width="440" height="46" rx="5" fill="#ddd6fe" stroke="#7c3aed" stroke-width="1.4"/>
+    <text x="280" y="373" text-anchor="middle" font-size="12.5" fill="#5b21b6">主 KV，1 × 288 B = 288 B</text>
+    <rect x="500" y="344" width="340" height="46" rx="5" fill="#ede9fe" stroke="#a78bfa" stroke-width="1.4"/>
+    <text x="670" y="373" text-anchor="middle" font-size="12.5" fill="#6d28d9">Indexer K，1 × 68 B = 68 B</text>
+
+    <text x="450" y="401" text-anchor="middle" font-size="12.5" font-weight="600" fill="#6d28d9">解码段小计 356 B/token</text>
+  </g>
+
+  <!-- total -->
+  <g>
+    <rect x="210" y="428" width="480" height="72" rx="10" fill="#fef3c7" stroke="#d97706" stroke-width="2"/>
+    <text x="450" y="456" text-anchor="middle" font-size="15" font-weight="600" fill="#92400e">全局总计 890 B/token</text>
+    <text x="450" y="482" text-anchor="middle" font-size="12.5" fill="#a16207">主 KV 720 B + Indexer K 170 B，一百万上下文约 0.87 GiB</text>
+  </g>
+</svg>

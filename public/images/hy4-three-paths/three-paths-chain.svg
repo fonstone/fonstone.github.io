@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="500" viewBox="0 0 920 500" font-family="'PingFang SC','Microsoft YaHei',sans-serif">
+  <rect width="920" height="500" fill="#ffffff"/>
+  <text x="460" y="36" text-anchor="middle" font-size="19" font-weight="600" fill="#111827">三条路径的咬合关系</text>
+  <text x="460" y="60" text-anchor="middle" font-size="13" fill="#6b7280">每一步拿到的收益，成为下一步的输入</text>
+
+  <!-- Path 1 -->
+  <g>
+    <rect x="34" y="96" width="256" height="150" rx="10" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.8"/>
+    <text x="162" y="126" text-anchor="middle" font-size="15" font-weight="600" fill="#1e3a8a">一，压显存</text>
+    <text x="162" y="152" text-anchor="middle" font-size="12" fill="#334155">每 token 字节数下降</text>
+    <text x="162" y="178" text-anchor="middle" font-size="11.5" fill="#1d4ed8">MLA 压特征维</text>
+    <text x="162" y="200" text-anchor="middle" font-size="11.5" fill="#1d4ed8">CSA/HCA/CED 压序列</text>
+    <text x="162" y="222" text-anchor="middle" font-size="11.5" fill="#1d4ed8">FP4 量化压比特</text>
+  </g>
+
+  <!-- Path 2 -->
+  <g>
+    <rect x="332" y="96" width="256" height="150" rx="10" fill="#faf5ff" stroke="#8b5cf6" stroke-width="1.8"/>
+    <text x="460" y="126" text-anchor="middle" font-size="15" font-weight="600" fill="#5b21b6">二，减读取</text>
+    <text x="460" y="152" text-anchor="middle" font-size="12" fill="#334155">每步读取字节数下降</text>
+    <text x="460" y="178" text-anchor="middle" font-size="11.5" fill="#6d28d9">SWA 让层局部化</text>
+    <text x="460" y="200" text-anchor="middle" font-size="11.5" fill="#6d28d9">DSA 只读 Top-k</text>
+    <text x="460" y="222" text-anchor="middle" font-size="11.5" fill="#6d28d9">latent 本身更窄</text>
+  </g>
+
+  <!-- Path 3 -->
+  <g>
+    <rect x="630" y="96" width="256" height="150" rx="10" fill="#f0fdf4" stroke="#22c55e" stroke-width="1.8"/>
+    <text x="758" y="126" text-anchor="middle" font-size="15" font-weight="600" fill="#166534">三，提复用</text>
+    <text x="758" y="152" text-anchor="middle" font-size="12" fill="#334155">每字节对应的运算上升</text>
+    <text x="758" y="178" text-anchor="middle" font-size="11.5" fill="#15803d">权重吸收</text>
+    <text x="758" y="200" text-anchor="middle" font-size="11.5" fill="#15803d">MTP 投机解码</text>
+    <text x="758" y="222" text-anchor="middle" font-size="11.5" fill="#15803d">数据并行加专家并行</text>
+  </g>
+
+  <!-- arrows between boxes -->
+  <path d="M290 170 L332 170" stroke="#64748b" stroke-width="2" marker-end="url(#arr)"/>
+  <text x="311" y="160" text-anchor="middle" font-size="10.5" fill="#64748b">成果</text>
+  <path d="M588 170 L630 170" stroke="#64748b" stroke-width="2" marker-end="url(#arr)"/>
+  <text x="609" y="160" text-anchor="middle" font-size="10.5" fill="#64748b">成果</text>
+
+  <!-- feedback arrows -->
+  <path d="M460 246 L460 286" stroke="#94a3b8" stroke-width="1.6" marker-end="url(#arr)"/>
+  <rect x="120" y="296" width="680" height="80" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <text x="460" y="324" text-anchor="middle" font-size="14" font-weight="600" fill="#0f172a">咬合结果</text>
+  <text x="460" y="348" text-anchor="middle" font-size="12.5" fill="#334155">MLA 让 latent 变窄，显存和读取同时下降；吸收让窄 latent 直接参与注意力</text>
+  <text x="460" y="368" text-anchor="middle" font-size="12.5" fill="#334155">DSA 和 SWA 让全局层变少变短；量化把每字节再砍一刀</text>
+
+  <path d="M120 336 L80 336 L80 130 L34 130" stroke="#94a3b8" stroke-width="1.5" fill="none" marker-end="url(#arr)"/>
+  <path d="M800 336 L840 336 L840 130 L886 130" stroke="#94a3b8" stroke-width="1.5" fill="none" marker-end="url(#arr)"/>
+
+  <rect x="260" y="404" width="400" height="54" rx="8" fill="#fef3c7" stroke="#d97706" stroke-width="1.5"/>
+  <text x="460" y="428" text-anchor="middle" font-size="13" font-weight="600" fill="#92400e">最终落点，890 B/token 的全局 KV</text>
+  <text x="460" y="448" text-anchor="middle" font-size="11.5" fill="#a16207">一百万上下文约 0.87 GiB</text>
+  <path d="M460 376 L460 404" stroke="#d97706" stroke-width="1.8" marker-end="url(#arr2)"/>
+
+  <defs>
+    <marker id="arr" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto">
+      <path d="M0,0 L8,4 L0,8 Z" fill="#64748b"/>
+    </marker>
+    <marker id="arr2" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto">
+      <path d="M0,0 L8,4 L0,8 Z" fill="#d97706"/>
+    </marker>
+  </defs>
+</svg>

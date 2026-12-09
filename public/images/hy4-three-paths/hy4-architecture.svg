@@ -1,64 +1,75 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="900" height="600" viewBox="0 0 900 600" font-family="'PingFang SC','Microsoft YaHei',sans-serif">
-  <rect width="900" height="600" fill="#ffffff"/>
-  <text x="450" y="36" text-anchor="middle" font-size="19" font-weight="600" fill="#111827">Hy4 的整体架构，MoE 主干叠加按层混合的注意力</text>
-  <text x="450" y="60" text-anchor="middle" font-size="13" fill="#6b7280">大部分层看局部，少数层看全局，骨架不变，变的是每层注意力的代价</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="700" viewBox="0 0 980 700" font-family="'PingFang SC','Microsoft YaHei',sans-serif">
+  <rect width="980" height="700" fill="#ffffff"/>
+  <text x="490" y="36" text-anchor="middle" font-size="19" font-weight="600" fill="#111827">Hy4 的整体架构，MoE 主干叠加按层混合的注意力</text>
+  <text x="490" y="60" text-anchor="middle" font-size="13" fill="#6b7280">原生 1M 上下文，1 比 3 交错，全局层用 MLA 加门控 DSA，局部层用 SWA</text>
 
-  <!-- input -->
-  <rect x="40" y="100" width="150" height="48" rx="8" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1.5"/>
-  <text x="115" y="130" text-anchor="middle" font-size="13" fill="#334155">输入 token 序列</text>
-  <path d="M190 124 L240 124" stroke="#94a3b8" stroke-width="1.8" marker-end="url(#a1)"/>
-
-  <!-- main trunk label -->
-  <rect x="240" y="86" width="620" height="440" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
-  <text x="262" y="110" font-size="14" font-weight="600" fill="#0f172a">Transformer 层堆叠</text>
-
-  <!-- SWA block -->
+  <!-- model spec strip -->
   <g>
-    <rect x="266" y="132" width="560" height="124" rx="8" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5"/>
-    <text x="286" y="158" font-size="14" font-weight="600" fill="#1e3a8a">大多数层，SWA 滑动窗口注意力</text>
-    <text x="286" y="180" font-size="12" fill="#475569">只看最近 128 个 token，窗口外旧状态直接淘汰</text>
-    <g fill="#dbeafe" stroke="#3b82f6" stroke-width="1">
-      <rect x="286" y="200" width="40" height="30" rx="4"/>
-      <rect x="334" y="200" width="40" height="30" rx="4"/>
-      <rect x="382" y="200" width="40" height="30" rx="4"/>
-      <rect x="430" y="200" width="40" height="30" rx="4"/>
-    </g>
-    <text x="490" y="220" font-size="12" fill="#1d4ed8">仅窗口内 KV 参与</text>
-    <text x="286" y="248" font-size="12" font-weight="600" fill="#1d4ed8">显存 O(1)，每步读取 O(1)</text>
+    <rect x="30" y="82" width="920" height="60" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.3"/>
+    <text x="48" y="106" font-size="12.5" font-weight="600" fill="#0f172a">preview</text>
+    <text x="48" y="128" font-size="11.5" fill="#475569">770B 总参数，78 层，256 路由专家加 1 共享专家，激活 49B，10B MTP</text>
+    <line x1="540" y1="92" x2="540" y2="132" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="558" y="106" font-size="12.5" font-weight="600" fill="#0f172a">flash</text>
+    <text x="558" y="128" font-size="11.5" fill="#475569">224B 主干 + 63.5B Engram，激活 12B，KV 是 Hy3 的 1/24</text>
   </g>
 
-  <!-- MLA + DSA block -->
+  <!-- input -->
+  <rect x="30" y="170" width="150" height="44" rx="8" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1.5"/>
+  <text x="105" y="197" text-anchor="middle" font-size="13" fill="#334155">输入 token 序列</text>
+  <path d="M180 192 L226 192" stroke="#94a3b8" stroke-width="1.8" marker-end="url(#a1)"/>
+
+  <!-- trunk -->
+  <rect x="226" y="160" width="724" height="470" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <text x="248" y="184" font-size="14" font-weight="600" fill="#0f172a">Transformer 层堆叠，iHC 独立超连接承载四路并行信息流</text>
+
+  <!-- SWA block 3/4 -->
   <g>
-    <rect x="266" y="272" width="560" height="152" rx="8" fill="#faf5ff" stroke="#8b5cf6" stroke-width="1.5"/>
-    <text x="286" y="298" font-size="14" font-weight="600" fill="#5b21b6">少数全局层，MLA + DSA</text>
-    <rect x="286" y="314" width="248" height="92" rx="6" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.2"/>
-    <text x="410" y="338" text-anchor="middle" font-size="12.5" font-weight="600" fill="#5b21b6">MLA，压缩特征维</text>
-    <text x="410" y="360" text-anchor="middle" font-size="11.5" fill="#6d28d9">只存 512 维内容 + 64 维位置</text>
-    <text x="410" y="382" text-anchor="middle" font-size="11.5" fill="#6d28d9">RoPE 走独立分支，保住权重吸收</text>
-    <rect x="552" y="314" width="252" height="92" rx="6" fill="#f3e8ff" stroke="#7c3aed" stroke-width="1.2"/>
-    <text x="678" y="338" text-anchor="middle" font-size="12.5" font-weight="600" fill="#5b21b6">DSA，稀疏读 token</text>
-    <text x="678" y="360" text-anchor="middle" font-size="11.5" fill="#6d28d9">Indexer 从全量挑 Top-k</text>
-    <text x="678" y="382" text-anchor="middle" font-size="11.5" fill="#6d28d9">正式注意力只读这 k 条</text>
-    <path d="M534 360 L552 360" stroke="#7c3aed" stroke-width="1.8" marker-end="url(#a2)"/>
+    <rect x="250" y="200" width="676" height="122" rx="8" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5"/>
+    <text x="270" y="226" font-size="14" font-weight="600" fill="#1e3a8a">四分之三的层，SWA 滑动窗口注意力</text>
+    <text x="270" y="248" font-size="12" fill="#475569">只看最近窗口内的 token，窗口外的旧状态直接淘汰，读取量不随上下文增长</text>
+    <g fill="#dbeafe" stroke="#3b82f6" stroke-width="1">
+      <rect x="270" y="266" width="38" height="28" rx="4"/>
+      <rect x="316" y="266" width="38" height="28" rx="4"/>
+      <rect x="362" y="266" width="38" height="28" rx="4"/>
+      <rect x="408" y="266" width="38" height="28" rx="4"/>
+    </g>
+    <text x="470" y="285" font-size="12" fill="#1d4ed8">仅窗口内 KV 参与</text>
+    <text x="700" y="285" font-size="12" font-weight="600" fill="#1d4ed8">显存 O(1)，每步读取 O(1)</text>
+  </g>
+
+  <!-- MLA + DSA block 1/4 -->
+  <g>
+    <rect x="250" y="336" width="676" height="150" rx="8" fill="#faf5ff" stroke="#8b5cf6" stroke-width="1.5"/>
+    <text x="270" y="362" font-size="14" font-weight="600" fill="#5b21b6">四分之一的层，全局视野，MLA + 门控 DSA</text>
+    <rect x="270" y="378" width="300" height="92" rx="6" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.2"/>
+    <text x="420" y="402" text-anchor="middle" font-size="12.5" font-weight="600" fill="#5b21b6">MLA，压缩特征维</text>
+    <text x="420" y="424" text-anchor="middle" font-size="11.5" fill="#6d28d9">512 维内容 latent + 64 维 RoPE</text>
+    <text x="420" y="446" text-anchor="middle" font-size="11.5" fill="#6d28d9">RoPE 走独立分支，保住权重吸收</text>
+    <rect x="600" y="378" width="306" height="92" rx="6" fill="#f3e8ff" stroke="#7c3aed" stroke-width="1.2"/>
+    <text x="753" y="402" text-anchor="middle" font-size="12.5" font-weight="600" fill="#5b21b6">门控 DSA，稀疏读 token</text>
+    <text x="753" y="424" text-anchor="middle" font-size="11.5" fill="#6d28d9">Indexer 从全量挑 Top 2048</text>
+    <text x="753" y="446" text-anchor="middle" font-size="11.5" fill="#6d28d9">IndexCache 跨层复用索引</text>
+    <path d="M570 424 L600 424" stroke="#7c3aed" stroke-width="1.8" marker-end="url(#a2)"/>
   </g>
 
   <!-- MoE FFN -->
   <g>
-    <rect x="266" y="440" width="560" height="70" rx="8" fill="#f0fdf4" stroke="#22c55e" stroke-width="1.5"/>
-    <text x="286" y="466" font-size="13.5" font-weight="600" fill="#166534">MoE 前馈层，稀疏激活</text>
-    <text x="286" y="488" font-size="11.5" fill="#15803d">专家并行把权重读取摊到多卡，MTP 让一次读取验证多个候选字</text>
+    <rect x="250" y="500" width="676" height="66" rx="8" fill="#f0fdf4" stroke="#22c55e" stroke-width="1.5"/>
+    <text x="270" y="526" font-size="13.5" font-weight="600" fill="#166534">MoE 前馈层，稀疏激活</text>
+    <text x="270" y="548" font-size="11.5" fill="#15803d">每 token 激活 8 路由专家加 1 共享专家，专家并行把权重读取摊到多卡</text>
   </g>
 
-  <!-- operators -->
+  <!-- operators row -->
   <g>
-    <text x="40" y="500" font-size="12.5" font-weight="600" fill="#0f172a">配套算子</text>
-    <rect x="40" y="512" width="176" height="30" rx="5" fill="#fef3c7" stroke="#d97706" stroke-width="1.2"/>
-    <text x="128" y="532" text-anchor="middle" font-size="11.5" fill="#92400e">权重吸收</text>
+    <rect x="250" y="580" width="330" height="36" rx="6" fill="#fef3c7" stroke="#d97706" stroke-width="1.2"/>
+    <text x="415" y="603" text-anchor="middle" font-size="11.5" fill="#92400e">配套算子，权重吸收 + Megakernel 融合</text>
+    <rect x="596" y="580" width="330" height="36" rx="6" fill="#fef3c7" stroke="#d97706" stroke-width="1.2"/>
+    <text x="761" y="603" text-anchor="middle" font-size="11.5" fill="#92400e">DFly2 投机解码，每秒超 150 token</text>
   </g>
 
-  <!-- V4.1 note -->
-  <rect x="40" y="554" width="820" height="34" rx="6" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1"/>
-  <text x="56" y="576" font-size="11.5" fill="#475569">V4.1 系列追加 CSA/HCA 序列压缩、CED 编码段压缩、KV 跨层复用与 IndexCache / IndexPool</text>
+  <!-- flash note -->
+  <rect x="30" y="644" width="920" height="40" rx="6" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1"/>
+  <text x="46" y="669" font-size="11.5" fill="#475569">flash 另配 63.5B Engram n-gram 查表，配合 LatentMoE 与预训练级协同，KV 体积是 Hy4 的 1/6、Hy3 的 1/24</text>
 
   <defs>
     <marker id="a1" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto">

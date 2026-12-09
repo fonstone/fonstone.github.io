@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="620" viewBox="0 0 960 620" font-family="'PingFang SC','Microsoft YaHei',sans-serif">
+  <rect width="960" height="620" fill="#ffffff"/>
+  <text x="480" y="36" text-anchor="middle" font-size="19" font-weight="600" fill="#111827">四种复用，让搬来的每个字节多干几次活</text>
+  <text x="480" y="60" text-anchor="middle" font-size="13" fill="#6b7280">同一份 KV 或索引，横向给多层多头用，纵向留给多步，深处留在片上反复用</text>
+
+  <!-- four cards -->
+  <!-- cross layer -->
+  <g>
+    <rect x="30" y="90" width="440" height="196" rx="10" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.6"/>
+    <text x="50" y="120" font-size="15" font-weight="600" fill="#1e3a8a">一，跨层复用</text>
+    <text x="50" y="144" font-size="12" fill="#475569">IndexCache，一次扫描多层共用</text>
+    <!-- diagram: one index fan out to 4 layers -->
+    <rect x="50" y="166" width="120" height="30" rx="5" fill="#dbeafe" stroke="#2563eb" stroke-width="1.2"/>
+    <text x="110" y="186" text-anchor="middle" font-size="11.5" fill="#1e3a8a">Top-k 名单 ×1</text>
+    <g fill="#ffffff" stroke="#3b82f6" stroke-width="1.2">
+      <rect x="250" y="158" width="130" height="24" rx="4"/>
+      <rect x="250" y="186" width="130" height="24" rx="4"/>
+      <rect x="250" y="214" width="130" height="24" rx="4"/>
+    </g>
+    <text x="315" y="174" text-anchor="middle" font-size="11" fill="#1d4ed8">第 5 层注意力</text>
+    <text x="315" y="202" text-anchor="middle" font-size="11" fill="#1d4ed8">第 6 层注意力</text>
+    <text x="315" y="230" text-anchor="middle" font-size="11" fill="#1d4ed8">第 7 层注意力</text>
+    <path d="M170 181 L250 170" stroke="#3b82f6" stroke-width="1.5" marker-end="url(#b1)"/>
+    <path d="M170 181 L250 198" stroke="#3b82f6" stroke-width="1.5" marker-end="url(#b1)"/>
+    <path d="M170 181 L250 226" stroke="#3b82f6" stroke-width="1.5" marker-end="url(#b1)"/>
+    <text x="50" y="266" font-size="11.5" fill="#1d4ed8">相邻层重合 70% 到全部，省掉重复扫描</text>
+  </g>
+
+  <!-- cross head -->
+  <g>
+    <rect x="490" y="90" width="440" height="196" rx="10" fill="#faf5ff" stroke="#8b5cf6" stroke-width="1.6"/>
+    <text x="510" y="120" font-size="15" font-weight="600" fill="#5b21b6">二，跨头复用</text>
+    <text x="510" y="144" font-size="12" fill="#475569">权重吸收，一份 latent 生成多头 K/V</text>
+    <rect x="510" y="166" width="120" height="30" rx="5" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.2"/>
+    <text x="570" y="186" text-anchor="middle" font-size="11.5" fill="#5b21b6">latent ×1</text>
+    <g fill="#ffffff" stroke="#8b5cf6" stroke-width="1.2">
+      <rect x="710" y="158" width="130" height="24" rx="4"/>
+      <rect x="710" y="186" width="130" height="24" rx="4"/>
+      <rect x="710" y="214" width="130" height="24" rx="4"/>
+    </g>
+    <text x="775" y="174" text-anchor="middle" font-size="11" fill="#6d28d9">查询头 1 的 K/V</text>
+    <text x="775" y="202" text-anchor="middle" font-size="11" fill="#6d28d9">查询头 2 的 K/V</text>
+    <text x="775" y="230" text-anchor="middle" font-size="11" fill="#6d28d9">查询头 n 的 K/V</text>
+    <path d="M630 181 L710 170" stroke="#8b5cf6" stroke-width="1.5" marker-end="url(#b2)"/>
+    <path d="M630 181 L710 198" stroke="#8b5cf6" stroke-width="1.5" marker-end="url(#b2)"/>
+    <path d="M630 181 L710 226" stroke="#8b5cf6" stroke-width="1.5" marker-end="url(#b2)"/>
+    <text x="510" y="266" font-size="11.5" fill="#6d28d9">还原矩阵折进投影，读取时无需展开</text>
+  </g>
+
+  <!-- operator level -->
+  <g>
+    <rect x="30" y="304" width="440" height="196" rx="10" fill="#f0fdf4" stroke="#22c55e" stroke-width="1.6"/>
+    <text x="50" y="334" font-size="15" font-weight="600" fill="#166534">三，算子级复用</text>
+    <text x="50" y="358" font-size="12" fill="#475569">Megakernel，KV 留在片上反复用</text>
+    <!-- HBM to SRAM then multi-step -->
+    <rect x="50" y="380" width="90" height="46" rx="5" fill="#dcfce7" stroke="#16a34a" stroke-width="1.2"/>
+    <text x="95" y="399" text-anchor="middle" font-size="11" fill="#166534">显存 HBM</text>
+    <text x="95" y="415" text-anchor="middle" font-size="10.5" fill="#166534">读一次</text>
+    <path d="M140 403 L196 403" stroke="#16a34a" stroke-width="1.8" marker-end="url(#b3)"/>
+    <rect x="196" y="372" width="244" height="62" rx="6" fill="#ffffff" stroke="#22c55e" stroke-width="1.4"/>
+    <text x="318" y="391" text-anchor="middle" font-size="11" font-weight="600" fill="#166534">片上 SRAM，一次搬运</text>
+    <text x="318" y="408" text-anchor="middle" font-size="10.5" fill="#15803d">低秩投影 → 打分 → 加权求和</text>
+    <text x="318" y="424" text-anchor="middle" font-size="10.5" fill="#15803d">中间结果不再写回显存</text>
+    <text x="50" y="462" font-size="11.5" fill="#15803d">同一字节在片内被用到多次，砍掉二次读写</text>
+    <text x="50" y="484" font-size="11" fill="#64748b">代价，融合算子的编译与调优成本上升</text>
+  </g>
+
+  <!-- cross step -->
+  <g>
+    <rect x="490" y="304" width="440" height="196" rx="10" fill="#fff7ed" stroke="#f97316" stroke-width="1.6"/>
+    <text x="510" y="334" font-size="15" font-weight="600" fill="#9a3412">四，跨步复用</text>
+    <text x="510" y="358" font-size="12" fill="#475569">DFly2 投机解码，一次读取覆盖多步</text>
+    <rect x="510" y="380" width="110" height="46" rx="5" fill="#ffedd5" stroke="#f97316" stroke-width="1.2"/>
+    <text x="565" y="399" text-anchor="middle" font-size="11" fill="#9a3412">主模型 KV</text>
+    <text x="565" y="415" text-anchor="middle" font-size="10.5" fill="#9a3412">读一次</text>
+    <path d="M620 403 L678 403" stroke="#f97316" stroke-width="1.8" marker-end="url(#b4)"/>
+    <g fill="#ffffff" stroke="#f97316" stroke-width="1.2">
+      <rect x="678" y="376" width="110" height="24" rx="4"/>
+      <rect x="678" y="404" width="110" height="24" rx="4"/>
+      <rect x="678" y="432" width="110" height="24" rx="4"/>
+    </g>
+    <text x="733" y="392" text-anchor="middle" font-size="11" fill="#c2410c">候选字 1</text>
+    <text x="733" y="420" text-anchor="middle" font-size="11" fill="#c2410c">候选字 2</text>
+    <text x="733" y="448" text-anchor="middle" font-size="11" fill="#c2410c">候选字 3</text>
+    <text x="800" y="404" font-size="11" fill="#c2410c">草稿不另建缓存</text>
+    <text x="510" y="462" font-size="11.5" fill="#c2410c">一次读取验证多个 token，成本摊到多步输出</text>
+    <text x="510" y="484" font-size="11" fill="#64748b">批量同理，但权重能摊薄，KV 按请求独占摊不掉</text>
+  </g>
+
+  <!-- bottom summary -->
+  <rect x="30" y="522" width="900" height="72" rx="10" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1.4"/>
+  <text x="480" y="550" text-anchor="middle" font-size="13.5" font-weight="600" fill="#0f172a">共同的落点，抬高算术强度</text>
+  <text x="480" y="576" text-anchor="middle" font-size="12" fill="#334155">GQA 解码约 16 FLOPs/Byte，利用率约 5%，MLA 走吸收路径约 242，利用率约 82%，逼近 H800 的 295 平衡点</text>
+
+  <defs>
+    <marker id="b1" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#3b82f6"/></marker>
+    <marker id="b2" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#8b5cf6"/></marker>
+    <marker id="b3" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#16a34a"/></marker>
+    <marker id="b4" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#f97316"/></marker>
+  </defs>
+</svg>

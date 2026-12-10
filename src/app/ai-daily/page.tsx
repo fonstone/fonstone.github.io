@@ -11,7 +11,12 @@ export const metadata: Metadata = {
   title: "AI 落地与系统研究日报",
   description:
     "按日整理 AI 在硬科技与生产系统中的落地证据，以及 AI Infra、Agent 和 CPU/GPU 微架构的最新研究与实践。",
-  alternates: { canonical: "/ai-daily" },
+  alternates: {
+    canonical: "/ai-daily",
+    types: {
+      "application/rss+xml": "/ai-daily/rss.xml",
+    },
+  },
 };
 
 export default function AiDailyPage() {

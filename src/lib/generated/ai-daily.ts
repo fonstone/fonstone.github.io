@@ -1350,3 +1350,9 @@ export const LATEST_AI_DAILY_EDITION: AiDailyEdition | null =
 export const AI_DAILY_BY_DATE: Record<string, AiDailyEdition> = Object.fromEntries(
   AI_DAILY_EDITIONS.map((edition) => [edition.date, edition])
 );
+
+export const AI_DAILY_BY_ITEM: Record<string, AiDailyEdition> = Object.fromEntries(
+  AI_DAILY_EDITIONS.flatMap((edition) =>
+    edition.items.map((item) => [item.id, edition])
+  )
+);

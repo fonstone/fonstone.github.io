@@ -4,8 +4,10 @@ import {
   ArrowRight,
   CalendarDays,
   ChevronDown,
+  Clock3,
   Info,
   Newspaper,
+  Rss,
   ShieldCheck,
 } from "lucide-react";
 import {
@@ -16,6 +18,7 @@ import {
 } from "@/lib/generated/ai-daily";
 import AiDailyBrowser from "./AiDailyBrowser";
 import { CATEGORY_STYLES } from "./categoryStyles";
+import { readingMinutes } from "@/lib/aiDaily";
 
 function formatDate(date: string) {
   const [year, month, day] = date.split("-");
@@ -58,6 +61,13 @@ export default function AiDailyEdition({
     .map((id) => edition.items.find((item) => item.id === id))
     .filter((item): item is AiDailyItem => Boolean(item));
   const failedSources = edition.sourceHealth.filter((source) => !source.ok);
+  const sourceCounts = new Map<string, number>();
+  for (const item of edition.items) {
+    sourceCounts.set(item.sourceName, (sourceCounts.get(item.sourceName) ?? 0) + 1);
+  }
+  const topSources = [...sourceCounts.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, 5);
 
   return (
     <div>
@@ -77,6 +87,13 @@ export default function AiDailyEdition({
               本期条目偏少
             </span>
           )}
+          <a
+            href="/ai-daily/rss.xml"
+            className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-slate-200 px-2.5 py-1 text-[11px] text-slate-500 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:text-slate-400 dark:hover:border-sky-500/50 dark:hover:text-sky-400"
+          >
+            <Rss className="h-3 w-3" />
+            RSS 订阅
+          </a>
         </div>
 
         <h1 className="mt-5 text-3xl font-semibold tracking-tight text-slate-900 md:text-4xl dark:text-slate-100">
@@ -136,6 +153,10 @@ export default function AiDailyEdition({
                               深度
                             </span>
                           )}
+                          <span className="inline-flex items-center gap-1 text-[10px] text-slate-400 dark:text-slate-500">
+                            <Clock3 className="h-3 w-3" />
+                            {readingMinutes(item)} 分钟
+                          </span>
                         </span>
                         <span className="mt-1.5 block text-sm font-medium text-slate-900 group-hover:text-blue-700 dark:text-slate-100 dark:group-hover:text-sky-300">
                           {item.title}
@@ -204,6 +225,24 @@ export default function AiDailyEdition({
               </div>
             </dl>
           </section>
+
+          {topSources.length > 0 && (
+            <section className="rounded-2xl border border-slate-200 bg-white/60 p-4 dark:border-slate-800 dark:bg-slate-900/40">
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                来源分布
+              </h2>
+              <ul className="mt-3 space-y-1.5">
+                {topSources.map(([name, count]) => (
+                  <li key={name} className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="truncate text-slate-600 dark:text-slate-300">{name}</span>
+                    <span className="shrink-0 tabular-nums text-slate-400 dark:text-slate-500">
+                      {count} 条
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
           <section className="rounded-2xl border border-slate-200 bg-white/60 p-4 dark:border-slate-800 dark:bg-slate-900/40">
             <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">

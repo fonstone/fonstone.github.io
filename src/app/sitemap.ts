@@ -84,6 +84,14 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       changeFrequency: "daily",
       priority: 0.6,
     });
+    for (const item of edition.items) {
+      entries.push({
+        url: absoluteUrl(`/ai-daily/item/${item.id}`),
+        lastModified: toValidDate(edition.generatedAt),
+        changeFrequency: "monthly",
+        priority: 0.5,
+      });
+    }
   }
 
   return entries;

@@ -319,9 +319,11 @@ opencode run --standalone --archived --format json --agent ai-daily-composer \
 
 ### 路由
 
-- `/ai-daily` 显示最新一期。
+- `/ai-daily` 显示最新一期，页头提供 RSS 订阅入口。
 - `/ai-daily/[date]` 显示指定日期的一期，`generateStaticParams` 从已生成的数据读取。
+- `/ai-daily/item/[id]` 显示单条详情，包含完整摘要、为什么今天看、落地要点、一手来源块、同一事件的其他报道和上一条/下一条。
 - `/ai-daily/archive` 显示全部往期，按月份分组。搜索只收最近 60 期，但归档页保留全部日期。
+- `/ai-daily/rss.xml` 输出最近 60 条日报条目的 RSS，带分类、标签、摘要和原文链接。
 - 页面元数据标题用“AI 落地与系统研究日报”，描述写明覆盖硬科技落地、生产系统、AI Infra 与 Agent、芯片微架构。
 - 没有数据时显示空状态和生成命令，不报 404。
 
@@ -383,7 +385,8 @@ opencode run --standalone --archived --format json --agent ai-daily-composer \
 - `src/lib/search.ts` 的 `SearchEntry.type` 增加 `"daily"`。
 - 构建索引时按条目写，不按期写。每个条目一条搜索记录，标题用条目标题，正文用摘要加落地要点，`href` 指向 `/ai-daily/YYYY-MM-DD#条目id`。只收最近 60 期，避免索引无限膨胀。
 - 搜索页增加“AI 日报”筛选项和图标，结果标签显示“AI 日报”。
-- `sitemap.ts` 增加 `/ai-daily`、`/ai-daily/archive` 和每个日期页，`lastModified` 用该期 `generatedAt`。
+- `sitemap.ts` 增加 `/ai-daily`、`/ai-daily/archive`、每个日期页和每个单条详情页，`lastModified` 用该期 `generatedAt`。
+- 搜索索引的日报条目 `href` 指向 `/ai-daily/item/<id>`，不再指向日期页锚点。
 
 ### 数据生成
 
@@ -393,7 +396,7 @@ opencode run --standalone --archived --format json --agent ai-daily-composer \
 
 - `AiDailyEdition`、`AiDailyItem` 类型。
 - `AI_DAILY_EDITIONS` 数组，按日期倒序。
-- `LATEST_AI_DAILY_EDITION` 和 `AI_DAILY_DATES`。
+- `LATEST_AI_DAILY_EDITION`、`AI_DAILY_BY_DATE`、`AI_DAILY_BY_ITEM` 和 `AI_DAILY_DATES`。
 - 搜索索引用到的扁平条目。
 
 页面不直接读文件系统，保持和 `papers.ts` 相同的构建期生成模式。

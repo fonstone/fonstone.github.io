@@ -1,7 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState } from "react";
-import { ExternalLink, Search, X } from "lucide-react";
+import { Clock3, ExternalLink, Search, X } from "lucide-react";
 import {
   AI_DAILY_CATEGORIES,
   AI_DAILY_EVIDENCE,
@@ -10,6 +11,7 @@ import {
   type AiDailyItem,
 } from "@/lib/generated/ai-daily";
 import { CATEGORY_STYLES } from "./categoryStyles";
+import { isDeepItem, itemHref, readingMinutes } from "@/lib/aiDaily";
 
 const CATEGORY_ORDER: AiDailyCategory[] = [
   "hardtech",
@@ -30,6 +32,9 @@ function CategoryBadge({ category }: { category: AiDailyCategory }) {
 }
 
 function ItemCard({ item }: { item: AiDailyItem }) {
+  const minutes = readingMinutes(item);
+  const tags = item.tags.filter((tag) => tag !== "深度");
+
   return (
     <article
       id={item.id}
@@ -37,7 +42,7 @@ function ItemCard({ item }: { item: AiDailyItem }) {
     >
       <div className="flex flex-wrap items-center gap-2">
         <CategoryBadge category={item.category} />
-        {item.tags.includes("深度") && (
+        {isDeepItem(item) && (
           <span className="rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-medium text-white dark:bg-indigo-500">
             深度
           </span>
@@ -48,37 +53,27 @@ function ItemCard({ item }: { item: AiDailyItem }) {
         <span className="rounded-full border border-slate-200 px-2 py-0.5 text-[10px] text-slate-400 dark:border-slate-700 dark:text-slate-500">
           {item.proof}
         </span>
-        <span className="ml-auto text-[11px] text-slate-400 dark:text-slate-500">
-          {item.sourceName} · {item.publishedAt.slice(0, 10)}
+        <span className="ml-auto inline-flex items-center gap-1 text-[11px] text-slate-400 dark:text-slate-500">
+          <Clock3 className="h-3 w-3" />
+          {minutes} 分钟 · {item.sourceName} · {item.publishedAt.slice(0, 10)}
         </span>
       </div>
 
       <h3 className="mt-3 text-lg font-semibold leading-snug text-slate-900 dark:text-slate-100">
-        {item.title}
+        <Link
+          href={itemHref(item.id)}
+          className="transition-colors hover:text-blue-700 dark:hover:text-sky-300"
+        >
+          {item.title}
+        </Link>
       </h3>
-      <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+      <p className="mt-2 line-clamp-4 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
         {item.summary}
       </p>
 
       <p className="mt-3 border-l-2 border-blue-300 pl-3 text-xs leading-relaxed text-slate-500 dark:border-sky-500/50 dark:text-slate-400">
         {item.why}
       </p>
-
-      <dl className="mt-4 grid gap-2 sm:grid-cols-2">
-        {item.keyFacts.map((fact) => (
-          <div
-            key={`${fact.label}-${fact.value}`}
-            className="rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2 dark:border-slate-800 dark:bg-slate-950/30"
-          >
-            <dt className="text-[10px] uppercase tracking-wide text-slate-400 dark:text-slate-500">
-              {fact.label}
-            </dt>
-            <dd className="mt-0.5 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
-              {fact.value}
-            </dd>
-          </div>
-        ))}
-      </dl>
 
       {item.related.length > 0 && (
         <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] text-slate-400 dark:text-slate-500">
@@ -98,7 +93,7 @@ function ItemCard({ item }: { item: AiDailyItem }) {
       )}
 
       <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
-        {item.tags.map((tag) => (
+        {tags.map((tag) => (
           <span
             key={tag}
             className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] text-slate-500 dark:bg-slate-800 dark:text-slate-400"
@@ -106,11 +101,17 @@ function ItemCard({ item }: { item: AiDailyItem }) {
             {tag}
           </span>
         ))}
+        <Link
+          href={itemHref(item.id)}
+          className="ml-auto inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:underline dark:text-sky-400"
+        >
+          阅读全文
+        </Link>
         <a
           href={item.sourceUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="ml-auto inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:underline dark:text-sky-400"
+          className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-blue-600 dark:text-slate-400 dark:hover:text-sky-400"
         >
           读原文
           <ExternalLink className="h-3.5 w-3.5" />
@@ -129,22 +130,35 @@ export default function AiDailyBrowser({
 }) {
   const [category, setCategory] = useState<"all" | AiDailyCategory>("all");
   const [evidence, setEvidence] = useState<"all" | AiDailyEvidence>("all");
+  const [source, setSource] = useState("all");
+  const [deepOnly, setDeepOnly] = useState(false);
   const [query, setQuery] = useState("");
+
+  const sources = useMemo(
+    () =>
+      [...new Set(items.map((item) => item.sourceName))].sort((a, b) =>
+        a.localeCompare(b)
+      ),
+    [items]
+  );
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return items.filter((item) => {
       if (category !== "all" && item.category !== category) return false;
       if (evidence !== "all" && item.evidence !== evidence) return false;
+      if (source !== "all" && item.sourceName !== source) return false;
+      if (deepOnly && !isDeepItem(item)) return false;
       if (!q) return true;
       return (
         item.title.toLowerCase().includes(q) ||
         item.summary.toLowerCase().includes(q) ||
         item.why.toLowerCase().includes(q) ||
+        item.sourceName.toLowerCase().includes(q) ||
         item.tags.some((tag) => tag.toLowerCase().includes(q))
       );
     });
-  }, [items, category, evidence, query]);
+  }, [items, category, evidence, source, deepOnly, query]);
 
   const groups = CATEGORY_ORDER.map((key) => ({
     key,
@@ -160,7 +174,7 @@ export default function AiDailyBrowser({
         <input
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="在本期标题、摘要和标签里过滤"
+          placeholder="在本期标题、摘要、来源和标签里过滤"
           aria-label="过滤本期日报"
           className="w-full rounded-2xl border border-slate-200 bg-white/80 py-3 pl-11 pr-11 text-sm text-slate-900 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-500/20 dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-100"
         />
@@ -235,6 +249,35 @@ export default function AiDailyBrowser({
             {value}
           </button>
         ))}
+      </div>
+
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <span className="text-[11px] text-slate-400 dark:text-slate-500">来源</span>
+        <select
+          value={source}
+          onChange={(event) => setSource(event.target.value)}
+          aria-label="按来源过滤"
+          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] text-slate-600 outline-none focus:border-blue-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+        >
+          <option value="all">全部来源</option>
+          {sources.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          onClick={() => setDeepOnly((value) => !value)}
+          aria-pressed={deepOnly}
+          className={`rounded-full border px-2.5 py-1 text-[11px] transition-colors ${
+            deepOnly
+              ? "border-indigo-400 bg-indigo-50 font-medium text-indigo-700 dark:border-indigo-500 dark:bg-indigo-500/10 dark:text-indigo-300"
+              : "border-slate-200 text-slate-500 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:text-slate-400"
+          }`}
+        >
+          只看深度
+        </button>
         <span className="ml-auto text-[11px] text-slate-400 dark:text-slate-500">
           {filtered.length} / {items.length} 条
         </span>

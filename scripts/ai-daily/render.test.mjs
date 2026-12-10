@@ -45,5 +45,5 @@ test("editionToSearchEntries creates one entry per item", () => {
   const entries = editionToSearchEntries(edition);
   assert.equal(entries.length, 1);
   assert.equal(entries[0].type, "daily");
-  assert.equal(entries[0].href, "/ai-daily/2026-12-07#2026-12-07-a");
+  assert.equal(entries[0].href, "/ai-daily/item/2026-12-07-a");
 });

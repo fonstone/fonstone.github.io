@@ -44,6 +44,15 @@ export type AiDailyItem = {
   score: number;
 };
 
+export type AiDailyQuick = {
+  id: string;
+  text: string;
+  category: AiDailyCategory;
+  sourceName: string;
+  sourceUrl: string;
+  publishedAt: string;
+};
+
 export type AiDailyEdition = {
   date: string;
   generatedAt: string;
@@ -56,6 +65,7 @@ export type AiDailyEdition = {
     itemIds: string[];
   };
   items: AiDailyItem[];
+  quick?: AiDailyQuick[];
   stats: {
     candidates: number;
     selected: number;
@@ -97,6 +107,630 @@ export const AI_DAILY_EVIDENCE: AiDailyEvidence[] = ["产线内嵌","生产系�
 export const AI_DAILY_PROOF: AiDailyProof[] = ["一手披露","厂商自述","第三方验证","论文实验","未披露"];
 
 export const AI_DAILY_EDITIONS: AiDailyEdition[] = [
+  {
+    "date": "2026-12-11",
+    "generatedAt": "2026-12-11T00:54:01+08:00",
+    "windowStart": "2026-12-08T17:34:24+08:00",
+    "windowEnd": "2026-12-11T00:54:01+08:00",
+    "status": "ok",
+    "mode": "model",
+    "brief": {
+      "intro": "今天看 4 条，覆盖硬科技落地、生产系统、AI Infra 与 Agent、芯片微架构。",
+      "itemIds": [
+        "2026-12-11-3f0d216f78",
+        "2026-12-11-24d4abc897",
+        "2026-12-11-c3d9c53815",
+        "2026-12-11-e731a47c94"
+      ]
+    },
+    "items": [
+      {
+        "category": "hardtech",
+        "title": "HBM 下一代架构沿四条路线演进",
+        "summary": "Semiconductor Engineering 在一篇架构分析里指出，agentic AI 工作负载为了支撑长上下文和 KV cache，对内存带宽和容量的消耗持续上升，这改变了高带宽内存过去十年依靠堆叠更多 DRAM 颗粒、加宽接口、提高数据速率、按代际更新的既有套路。文章提出，新一代 HBM 要回答的问题除了速度，还包括内存放在哪、下层的逻辑由谁设计、用什么方式封装。文中给出四个方向，分别为 cHBM、SPHBM、zHBM 和 ZAM，它们对上述问题给出不同答案，共同勾画未来十年的内存架构。文章还提到，今天的 HBM 通过硅中介层放在处理器旁边，带宽可观，但每个数据位仍要跨过这段距离。作为行业趋势分析，文中未给出具体指标、量产时间或厂商承诺，四个方向的可行性仍待后续验证。",
+        "why": "agentic AI 把 HBM 架构推向重新选位，四条路线值得跟进",
+        "company": "未披露",
+        "scenario": "AI 加速器内存架构演进",
+        "deployment": "未披露",
+        "evidence": "独立分析",
+        "proof": "未披露",
+        "keyFacts": [
+          {
+            "label": "新兴方向",
+            "value": "cHBM、SPHBM、zHBM、ZAM 四条 HBM 演进路线"
+          },
+          {
+            "label": "现状位置",
+            "value": "当前 HBM 通过硅中介层放在处理器旁"
+          },
+          {
+            "label": "需求驱动",
+            "value": "agentic AI 的长上下文和 KV cache 推高带宽与容量需求"
+          }
+        ],
+        "tags": [
+          "HBM",
+          "先进封装",
+          "内存架构"
+        ],
+        "id": "2026-12-11-3f0d216f78",
+        "sourceName": "Semiconductor Engineering",
+        "sourceUrl": "https://semiengineering.com/the-future-of-memory-where-hbm-goes-next/",
+        "publishedAt": "2026-12-10T08:08:02.000Z",
+        "related": [],
+        "score": 53
+      },
+      {
+        "category": "hardtech",
+        "title": "内存供应吃紧推动芯片设计转向省内存",
+        "summary": "Semiconductor Engineering 在另一篇分析里指出，AI 把内存需求推到高位，内存供应随之受限，硬件开发者不得不在架构层面重新做取舍，这些决定可能影响产品未来的成败。文章认为，影响架构决策的因素很多，彼此互为权衡，当其中一个因素剧烈变化时会产生连锁反应。短期看，开发者必须做出艰难决定，重新考虑在处理近旁放多少内存；长期看，行业方向可以通过标准来施加影响。文章提到，过去当内存便宜且供应充足时，把更多内存放在处理近旁通常是好的设计选择，而当前的内存价格已经改变硬件开发者对这一问题的思路。该文属于行业趋势分析，材料中未披露具体公司、产品、指标和价格数字，结论的落地效果有待后续验证。",
+        "why": "内存涨价改变芯片架构取舍，短期决策与长期标准都受影响",
+        "company": "未披露",
+        "scenario": "AI 硬件内存架构设计",
+        "deployment": "未披露",
+        "evidence": "独立分析",
+        "proof": "未披露",
+        "keyFacts": [
+          {
+            "label": "供应状况",
+            "value": "AI 拉高内存需求，供应受限"
+          },
+          {
+            "label": "短期影响",
+            "value": "开发者被迫在架构上做艰难取舍"
+          },
+          {
+            "label": "长期影响",
+            "value": "行业方向可能通过标准受到影响"
+          }
+        ],
+        "tags": [
+          "内存",
+          "芯片设计",
+          "AI 硬件"
+        ],
+        "id": "2026-12-11-e0d772b876",
+        "sourceName": "Semiconductor Engineering",
+        "sourceUrl": "https://semiengineering.com/designing-for-less-memory/",
+        "publishedAt": "2026-12-10T08:01:25.000Z",
+        "related": [],
+        "score": 43
+      },
+      {
+        "category": "production",
+        "title": "Meta 与 NVIDIA 用 TorchTitan 把 Muse Spark Open 预训练工作负载提速 4 倍",
+        "summary": "Meta 的 PyTorch 团队与 NVIDIA 把开源训练平台 TorchTitan 用于模拟 Muse Spark Open 预训练的工作负载，在 NVIDIA Vera Rubin NVL72 上取得相对初始 GB300 NVL72 基线 4 倍的加速。机架级的 NVL72 为混合专家模型的训练与部署设计，双方工程师针对这一预训练工作负载共同优化了 TorchTitan 以充分利用其架构。结果在 Meta 正在搭建的早期访问 Vera Rubin NVL72 系统上测得。本次披露属于厂商自述的基准对比，尚未见第三方验证，测得环境为早期访问系统，数据不等于完整生产训练的实测表现。",
+        "why": "开源训练栈在新一代机架级硬件上的实测加速数据今天可查",
+        "company": "Meta 与 NVIDIA",
+        "scenario": "Muse Spark Open 预训练工作负载",
+        "deployment": "Meta 正在搭建的早期访问 Vera Rubin NVL72 系统，使用开源 TorchTitan 平台",
+        "evidence": "厂商发布",
+        "proof": "厂商自述",
+        "keyFacts": [
+          {
+            "label": "加速倍数",
+            "value": "相对 GB300 NVL72 初始基线提速 4 倍"
+          },
+          {
+            "label": "硬件",
+            "value": "NVIDIA Vera Rubin NVL72，为混合专家模型训练与部署设计"
+          },
+          {
+            "label": "训练平台",
+            "value": "TorchTitan，PyTorch 原生开源训练平台"
+          }
+        ],
+        "tags": [
+          "预训练",
+          "TorchTitan",
+          "Vera Rubin NVL72",
+          "混合专家模型"
+        ],
+        "id": "2026-12-11-24d4abc897",
+        "sourceName": "PyTorch",
+        "sourceUrl": "https://pytorch.org/blog/meta-and-nvidia-accelerate-a-muse-spark-open-pretraining-workload-4x-on-vera-rubin-nvl72-with-torchtitan/",
+        "publishedAt": "2026-12-10T16:52:32.000Z",
+        "related": [],
+        "score": 51
+      },
+      {
+        "category": "production",
+        "title": "PyTorch 性能剖析器开放注册接口，Spyre 加速器用 7 行代码接入",
+        "summary": "PyTorch 推出 REGISTER_PRIVATEUSE1_PROFILER 宏，让任何树外加速器后端只需约 7 行代码即可向 Kineto 注册性能剖析器，把加速器相关代码从 PyTorch 依赖树中移出，使加速器开发与 Kineto 解耦。此前后端必须把各自的剖析代码提交进 PyTorch Kineto 才能得到支持。Spyre 数据流加速器是首个实现并使用该宏的设备，现在可以用与 CUDA 相同的 torch.profiler.profile() 调用来剖析 Spyre 模型，分析模型的时间和内存开销。该文为厂商发布的工程更新，未给出生产部署规模或第三方评测数据。",
+        "why": "树外加速器接入 PyTorch 剖析器的门槛降到约 7 行代码",
+        "company": "未披露",
+        "scenario": "模型性能剖析，定位训练或推理的时间和内存开销",
+        "deployment": "树外加速器后端通过宏注册到 PyTorch Kineto，Spyre 数据流加速器已接入",
+        "evidence": "厂商发布",
+        "proof": "厂商自述",
+        "keyFacts": [
+          {
+            "label": "接入代码量",
+            "value": "约 7 行代码完成 Kineto 剖析器注册"
+          },
+          {
+            "label": "首个采用设备",
+            "value": "Spyre 数据流加速器"
+          },
+          {
+            "label": "统一接口",
+            "value": "与 CUDA 相同的 torch.profiler.profile() 调用"
+          }
+        ],
+        "tags": [
+          "PyTorch",
+          "性能剖析",
+          "Kineto",
+          "Spyre"
+        ],
+        "id": "2026-12-11-cdbc988496",
+        "sourceName": "PyTorch",
+        "sourceUrl": "https://pytorch.org/blog/pytorch-profiler-integration-with-spyre/",
+        "publishedAt": "2026-12-10T13:50:28.000Z",
+        "related": [],
+        "score": 45
+      },
+      {
+        "category": "production",
+        "title": "Odyssey 在 EC2 P6-B200 上推进世界模型实时推理",
+        "summary": "生成式 AI 公司 Odyssey 在 AWS EC2 P6-B200 实例上把世界模型推理推进到实时水平，服务机器人控制和生成式游戏等交互应用，这类场景中低延迟是产品要求而非性能目标。其世界模型持续生成物理与时间上连贯的视觉体验，并以用户或智能体的动作为条件。文章由 Odyssey 的 Fabian Güra 和 Jeff Hawke 参与撰写，指出直接平移迁移到新硬件往往拿不到预期性能提升，弥补差距需要针对性的性能优化。文中未披露具体延迟数字、优化方法细节和部署规模，结论属厂商自述。",
+        "why": "世界模型上云的实测经验，直接换硬件拿不到预期性能",
+        "company": "Odyssey",
+        "scenario": "机器人控制与生成式游戏等实时交互应用中的世界模型推理",
+        "deployment": "Amazon EC2 P6-B200 云实例",
+        "evidence": "客户案例",
+        "proof": "厂商自述",
+        "keyFacts": [
+          {
+            "label": "硬件",
+            "value": "Amazon EC2 P6-B200 实例"
+          },
+          {
+            "label": "应用场景",
+            "value": "机器人控制与生成式游戏，低延迟为产品要求"
+          },
+          {
+            "label": "关键判断",
+            "value": "直接平移迁移往往达不到预期性能提升，需要专门优化"
+          }
+        ],
+        "tags": [
+          "世界模型",
+          "实时推理",
+          "AWS",
+          "EC2 P6-B200"
+        ],
+        "id": "2026-12-11-4fdb89da0b",
+        "sourceName": "AWS Machine Learning",
+        "sourceUrl": "https://aws.amazon.com/blogs/machine-learning/odysseys-path-to-real-time-world-model-inference-on-amazon-ec2-p6-b200/",
+        "publishedAt": "2026-12-08T21:36:23.000Z",
+        "related": [],
+        "score": 44
+      },
+      {
+        "category": "infra-agent",
+        "title": "DModel 统一调度混合并行训练中的通信与显存搬运",
+        "summary": "arXiv 上一篇分布式训练论文把通信与显存搬运的调度问题放进了混合并行训练链路。作者指出新一代基座模型混合了 MoE 层、多种注意力机制、多模态编码器和百万 token 上下文，训练时既要快速做结构迭代，又要守住集群吞吐，而暴露在外的通信会让计算停等，被重叠起来的集合通信又会和计算抢 SM 资源。DModel 的做法是把数据并行、专家并行、上下文并行三条并行轴下的通信和显存搬运放进同一个调度器，具体由几块组成，FSDP2 配合预取式、不占 SM 的 all-gather 和低 SM 占用的多缓冲 reduce-scatter，两者架在统一显存池上；专家并行走流水线和 megakernel 路径；上下文并行按依赖关系做异步；再配一层竞争感知的 offload 和选择性激活检查点。取舍在于这套方案把通信、显存、检查点揉在一起统一调度，收益来自减少 SM 争用和计算停等，代价是训练栈要整体改造，工程复杂度高于逐项单独优化。摘要没有给出具体加速比或实测吞吐数字，效果需要在论文正文里核对，方案组合较重，落地前要评估改造成本。",
+        "why": "混合并行训练里通信重叠的 SM 争用有了统一调度解法",
+        "company": "未披露",
+        "scenario": "大模型混合并行训练",
+        "deployment": "作为分布式训练框架在训练集群使用",
+        "evidence": "论文预印本",
+        "proof": "论文实验",
+        "keyFacts": [
+          {
+            "label": "并行轴",
+            "value": "数据、专家、上下文三轴的通信与显存搬运统一调度"
+          },
+          {
+            "label": "通信实现",
+            "value": "FSDP2 配预取 SM-free all-gather 与低 SM 多缓冲 reduce-scatter，统一显存池"
+          },
+          {
+            "label": "上下文规模",
+            "value": "覆盖百万 token 上下文训练场景"
+          }
+        ],
+        "tags": [
+          "深度",
+          "训练系统",
+          "混合并行",
+          "通信优化"
+        ],
+        "id": "2026-12-11-c3d9c53815",
+        "sourceName": "arXiv cs.DC / cs.LG",
+        "sourceUrl": "https://arxiv.org/abs/2612.15224v1",
+        "publishedAt": "2026-12-09T16:13:15.000Z",
+        "related": [],
+        "score": 48
+      },
+      {
+        "category": "infra-agent",
+        "title": "CotCache 物化并复用反向状态加速循环语言模型批量微分",
+        "summary": "模型分析类工作流经常要在一次前向执行上评估成千上万个向量雅可比积，标准反向模式自动微分在这个规模下扩展性差。论文给出的基线是，在 27B 参数的循环语言模型上拟合 Jacobian lens，每 prompt 要 336 seconds，时间主要耗在反复重建循环层的反向状态上。CotCache 的机制是显式物化并复用低秩更新循环层的固定主元 pullback，把每个循环核心编译成结构化算子并通过批量 GEMM 施加，再用无图、按层为主的扫描方式一次传播 512 个余切向量，运行时只保留一个块边界的活跃状态，省掉了为每个余切重跑一遍反向的开销。取舍在于它把每次重算的反向状态换成一次性物化加复用，用额外的显存和编译开销换分析吞吐，适合对同一份前向做大批量微分查询的可解释性和模型分析场景。适用范围上，它面向一次前向配大量微分查询的负载，普通一次性的训练或推理流程用不到这种缓存。摘要中的实测结果被截断，完整加速比和内存占用数字需要在论文正文里核对。",
+        "why": "27B 模型每 prompt 336 seconds 的微分基线说明痛点真实，缓存复用路线值得关注",
+        "company": "未披露",
+        "scenario": "循环语言模型分析与可解释性",
+        "deployment": "作为微分执行引擎使用",
+        "evidence": "论文预印本",
+        "proof": "论文实验",
+        "keyFacts": [
+          {
+            "label": "基线耗时",
+            "value": "27B 循环语言模型拟合 Jacobian lens 每 prompt 336 seconds"
+          },
+          {
+            "label": "并行传播",
+            "value": "一次传播 512 个余切向量，仅保留一个块边界活跃状态"
+          },
+          {
+            "label": "实现方式",
+            "value": "循环核心编译为结构化算子，经批量 GEMM 施加"
+          }
+        ],
+        "tags": [
+          "深度",
+          "自动微分",
+          "模型分析",
+          "循环模型"
+        ],
+        "id": "2026-12-11-a873a7bafa",
+        "sourceName": "arXiv cs.DC / cs.LG",
+        "sourceUrl": "https://arxiv.org/abs/2612.15311v1",
+        "publishedAt": "2026-12-09T17:04:53.000Z",
+        "related": [],
+        "score": 44
+      },
+      {
+        "category": "infra-agent",
+        "title": "在读取不可信内容之前的干净模型状态上授权智能体工具调用",
+        "summary": "LLM 智能体会读第三方写的邮件、文档和网页，再带着用户权限调用发邮件、转账这类工具，藏在内容里的间接提示注入可能把工具调用转向攻击者的目标。论文分析了框架内建防御的三种困境，要么第一次读到不可信内容后就拦截合法调用，要么每个调用都问一次用户，要么让模型在攻击者可控的文本上判断每次调用，而且这些防御把框架本身加进了可信计算基。作者提出把工具调用的授权放在会话读到任何不可信数据之前的模型状态上，不可信内容可以影响智能体何时行动和写什么，但调用的目标参数取自干净状态。摘要被截断，完整机制和评估结果需要在论文正文里核对。",
+        "why": "间接提示注入防御换了一条授权时点路线，智能体安全值得跟进",
+        "company": "未披露",
+        "scenario": "智能体工具调用安全",
+        "deployment": "在智能体框架的工具调用授权环节使用",
+        "evidence": "论文预印本",
+        "proof": "未披露",
+        "keyFacts": [
+          {
+            "label": "攻击类型",
+            "value": "藏在第三方内容里的间接提示注入"
+          },
+          {
+            "label": "授权时点",
+            "value": "会话读取任何不可信数据之前的模型状态"
+          },
+          {
+            "label": "既有困境",
+            "value": "首次不可信读后拦截、逐调用询问、模型在攻击者可控文本上判断"
+          }
+        ],
+        "tags": [
+          "深度",
+          "智能体安全",
+          "提示注入",
+          "工具调用"
+        ],
+        "id": "2026-12-11-1e47472748",
+        "sourceName": "arXiv cs.DC / cs.LG",
+        "sourceUrl": "https://arxiv.org/abs/2612.15274v1",
+        "publishedAt": "2026-12-09T16:39:27.000Z",
+        "related": [],
+        "score": 44
+      },
+      {
+        "category": "microarchitecture",
+        "title": "KFC 编译器在混合 HBM 与 HBF 的 GPU 上重叠计算和 I/O",
+        "summary": "这篇论文改变了 HBM 与封装内闪存的分工取舍。High Bandwidth Flash 在 GPU 封装内加入 TB 级 3D NAND，峰值读带宽达到 HBM 量级，让 LLM 服务可以把权重和溢出的 KV 缓存放在封装内、超出 HBM 容量。但当两者共用同一组闪存 bank 时，一次 KV 写入可能让整个权重扫描停顿数毫秒。论文提出 KFC 编译器和调度器，把算子的逻辑 I/O 调度与 GPU 缓冲以及闪存 bank 摆放解耦。服务运行时知道一次写入会锁住哪个 bank，内核知道还缺哪些分块、哪些可以提前读，两者配合把计算和 I/O 重叠起来。论文还指出 GPU 编译器沿用 HBM 调优的流水线，深度预取会耗尽 GPU 的缺失跟踪，独立消费方还会重复读取同一页。结果来自论文预印本实验，尚未有产线或客户部署披露。",
+        "why": "闪存进入 GPU 封装后出现新的读写冲突，编译层给出了调度解法",
+        "company": "未披露",
+        "scenario": "LLM 服务的权重与 KV 缓存存储分层",
+        "deployment": "未披露",
+        "evidence": "论文预印本",
+        "proof": "论文实验",
+        "keyFacts": [
+          {
+            "label": "封装内闪存",
+            "value": "TB 级 3D NAND，峰值读带宽达到 HBM 量级"
+          },
+          {
+            "label": "读写冲突",
+            "value": "共用闪存 bank 时一次 KV 写入可让权重扫描停顿数毫秒"
+          },
+          {
+            "label": "解法",
+            "value": "把算子逻辑 I/O 调度与 GPU 缓冲和闪存 bank 摆放解耦"
+          }
+        ],
+        "tags": [
+          "HBF",
+          "GPU 存储",
+          "编译器",
+          "KV 缓存"
+        ],
+        "id": "2026-12-11-e731a47c94",
+        "sourceName": "arXiv cs.AR",
+        "sourceUrl": "https://arxiv.org/abs/2612.15049v1",
+        "publishedAt": "2026-12-09T14:21:07.000Z",
+        "related": [],
+        "score": 44
+      },
+      {
+        "category": "microarchitecture",
+        "title": "BiTonic 让 NVFP4 KV 缓存解码跑在 Hopper 的 FP8 张量核上",
+        "summary": "这篇论文改了 KV 缓存低比特量化的执行侧取舍，让 4 位 NVFP4 缓存直接在 FP8 张量核上解码。低比特 KV 缓存能缓解长上下文 LLM 服务的存储压力，NVFP4 用 4 位载荷配分层缩放，但在 Hopper 上反量化开销会抵消带宽收益。论文提出 BiTonic，一条面向 Hopper 的 FP8 执行流水线，协同设计固定缩放的数值准备、在线分页打包和寄存器直读的 K 重建。平滑处理重建范围约束，按布局匹配的更新生成操作数，使协同反量化与注意力计算无需重排已有缓存条目。实验在 NVIDIA H100 上覆盖 2K 到 128K 上下文，相对 BF16、FP8、INT4 和 NVFP4 四类 KV 基线，解码加速的几何均值（倍）依次为 2.60、2.01、2.29 和 2.54。结果来自论文预印本实验，尚无生产部署披露。",
+        "why": "4 位 KV 缓存在 Hopper 上的执行开销有了流水线级解法并附实测加速",
+        "company": "未披露",
+        "scenario": "长上下文 LLM 解码中的 KV 缓存量化",
+        "deployment": "论文实验在 NVIDIA H100 上进行",
+        "evidence": "论文预印本",
+        "proof": "论文实验",
+        "keyFacts": [
+          {
+            "label": "测试硬件",
+            "value": "NVIDIA H100，上下文范围 2K 到 128K"
+          },
+          {
+            "label": "解码加速",
+            "value": "相对 BF16、FP8、INT4、NVFP4 KV 基线的几何均值（倍）为 2.60、2.01、2.29、2.54"
+          },
+          {
+            "label": "技术路线",
+            "value": "FP8 执行流水线，协同反量化与注意力计算无需重排已有缓存条目"
+          }
+        ],
+        "tags": [
+          "KV 缓存",
+          "量化",
+          "FP8",
+          "Hopper"
+        ],
+        "id": "2026-12-11-2b4736b001",
+        "sourceName": "arXiv cs.AR",
+        "sourceUrl": "https://arxiv.org/abs/2612.13790v1",
+        "publishedAt": "2026-12-08T11:47:30.000Z",
+        "related": [],
+        "score": 41
+      }
+    ],
+    "stats": {
+      "candidates": 10,
+      "selected": 10,
+      "sourcesOk": 24,
+      "sourcesTotal": 27
+    },
+    "sourceHealth": [
+      {
+        "id": "kla",
+        "ok": true,
+        "count": 10,
+        "error": ""
+      },
+      {
+        "id": "semiengineering",
+        "ok": true,
+        "count": 10,
+        "error": ""
+      },
+      {
+        "id": "ieee-spectrum-ai",
+        "ok": true,
+        "count": 30,
+        "error": ""
+      },
+      {
+        "id": "nvidia",
+        "ok": true,
+        "count": 18,
+        "error": ""
+      },
+      {
+        "id": "openai",
+        "ok": true,
+        "count": 30,
+        "error": ""
+      },
+      {
+        "id": "anthropic",
+        "ok": true,
+        "count": 1,
+        "error": ""
+      },
+      {
+        "id": "google-ai",
+        "ok": true,
+        "count": 20,
+        "error": ""
+      },
+      {
+        "id": "deepmind",
+        "ok": false,
+        "count": 0,
+        "error": "This operation was aborted"
+      },
+      {
+        "id": "aws-ml",
+        "ok": true,
+        "count": 20,
+        "error": ""
+      },
+      {
+        "id": "meta-engineering",
+        "ok": true,
+        "count": 9,
+        "error": ""
+      },
+      {
+        "id": "netflix",
+        "ok": true,
+        "count": 10,
+        "error": ""
+      },
+      {
+        "id": "cloudflare",
+        "ok": true,
+        "count": 20,
+        "error": ""
+      },
+      {
+        "id": "databricks",
+        "ok": true,
+        "count": 10,
+        "error": ""
+      },
+      {
+        "id": "hf-blog",
+        "ok": false,
+        "count": 0,
+        "error": "fetch failed"
+      },
+      {
+        "id": "pytorch",
+        "ok": true,
+        "count": 10,
+        "error": ""
+      },
+      {
+        "id": "langchain",
+        "ok": true,
+        "count": 30,
+        "error": ""
+      },
+      {
+        "id": "hf-papers",
+        "ok": false,
+        "count": 0,
+        "error": "fetch failed"
+      },
+      {
+        "id": "arxiv-infra",
+        "ok": true,
+        "count": 30,
+        "error": ""
+      },
+      {
+        "id": "bair",
+        "ok": true,
+        "count": 10,
+        "error": ""
+      },
+      {
+        "id": "together",
+        "ok": true,
+        "count": 30,
+        "error": ""
+      },
+      {
+        "id": "vllm-releases",
+        "ok": true,
+        "count": 10,
+        "error": ""
+      },
+      {
+        "id": "hn",
+        "ok": true,
+        "count": 30,
+        "error": ""
+      },
+      {
+        "id": "chips-and-cheese",
+        "ok": true,
+        "count": 20,
+        "error": ""
+      },
+      {
+        "id": "arxiv-arch",
+        "ok": true,
+        "count": 30,
+        "error": ""
+      },
+      {
+        "id": "arm",
+        "ok": true,
+        "count": 6,
+        "error": ""
+      },
+      {
+        "id": "servethehome",
+        "ok": true,
+        "count": 6,
+        "error": ""
+      },
+      {
+        "id": "phoronix",
+        "ok": true,
+        "count": 30,
+        "error": ""
+      }
+    ],
+    "notes": "本期条目来自公开来源，厂商自述、客户案例、论文预印本和独立分析已分别标注。",
+    "quick": [
+      {
+        "id": "2026-12-11-quick-b70b13f7",
+        "text": "业界正为 10 到 50 米的 AI 数据中心短距互联准备多种新方案，涵盖铜缆、光纤以及一种介于两者之间的介质，铜与光的边界正在变得模糊。",
+        "category": "hardtech",
+        "sourceName": "Semiconductor Engineering",
+        "sourceUrl": "https://semiengineering.com/scaling-data-centers-exposes-an-interconnect-gap/",
+        "publishedAt": "2026-12-10T08:02:49.000Z"
+      },
+      {
+        "id": "2026-12-11-quick-af78361e",
+        "text": "Cloudflare 三个月内将 Git 规模扩展到 4000 万个仓库，平台和智能体按需为每个项目、每个会话和每个任务创建新仓库，而不是集中到一个巨型代码库。",
+        "category": "production",
+        "sourceName": "Cloudflare",
+        "sourceUrl": "https://blog.cloudflare.com/scaling-artifacts-to-40-million-repos/",
+        "publishedAt": "2026-12-10T14:02:57.000Z"
+      },
+      {
+        "id": "2026-12-11-quick-26b9a609",
+        "text": "vLLM 发布 v0.35.0，包含来自 571 位贡献者的 1709 个提交，其中 193 人为新贡献者，新增 Kimi K3.1 Pro 和腾讯 HY4 等模型支持。",
+        "category": "infra-agent",
+        "sourceName": "vLLM Releases",
+        "sourceUrl": "https://github.com/vllm-project/vllm/releases/tag/v0.35.0",
+        "publishedAt": "2026-12-08T11:07:57.000Z"
+      },
+      {
+        "id": "2026-12-11-quick-5a34c638",
+        "text": "Perplexity Computer 基于 NVIDIA 加速计算和 Nemotron 开源模型，把智能体从云端延伸到用户本地设备，并在 NVIDIA 内部推动数千名员工注册使用。",
+        "category": "hardtech",
+        "sourceName": "NVIDIA Blog",
+        "sourceUrl": "https://blogs.nvidia.com/blog/perplexity-computer-accelerated-computing-productivity/",
+        "publishedAt": "2026-12-08T16:12:03.000Z"
+      },
+      {
+        "id": "2026-12-11-quick-37ad512a",
+        "text": "一项研究提出 ASU 存储单元及其配套运行时，借助稀疏注意力把长上下文 KV 缓存下沉到 SSD 层，面向数据中心规模的长文本解码服务。",
+        "category": "microarchitecture",
+        "sourceName": "arXiv cs.AR",
+        "sourceUrl": "https://arxiv.org/abs/2612.14543v1",
+        "publishedAt": "2026-12-09T08:16:04.000Z"
+      },
+      {
+        "id": "2026-12-11-quick-8dd14d8d",
+        "text": "研究团队用 4B 模型和低秩适配器在单张消费级 GPU 上复现递归集体智能训练链路，在两条独立谱系中各跑了四代，观察多智能体群体学到了什么。",
+        "category": "infra-agent",
+        "sourceName": "arXiv cs.DC / cs.LG",
+        "sourceUrl": "https://arxiv.org/abs/2612.15369v1",
+        "publishedAt": "2026-12-09T17:46:54.000Z"
+      },
+      {
+        "id": "2026-12-11-quick-fc69ecf4",
+        "text": "一项研究用 SmartNIC 把网络层的对象请求直接翻译成 NVMe SSD 操作，减少主机侧 CPU 参与，面向体视频流和 MoE 推理等分布式存储场景。",
+        "category": "microarchitecture",
+        "sourceName": "arXiv cs.AR",
+        "sourceUrl": "https://arxiv.org/abs/2612.14951v1",
+        "publishedAt": "2026-12-09T13:16:26.000Z"
+      },
+      {
+        "id": "2026-12-11-quick-fc00fe7d",
+        "text": "CentralSquare 工程团队把 AI 引入开发和测试流程，帮助开发者从截图或残缺工单快速定位需求、代码路径和测试，服务地方政府依赖的代码库。",
+        "category": "production",
+        "sourceName": "AWS Machine Learning",
+        "sourceUrl": "https://aws.amazon.com/blogs/machine-learning/how-centralsquare-builds-and-tests-software-with-ai-driven-development/",
+        "publishedAt": "2026-12-08T19:52:51.000Z"
+      }
+    ]
+  },
   {
     "date": "2026-12-08",
     "generatedAt": "2026-12-08T23:34:24+08:00",

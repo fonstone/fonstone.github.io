@@ -43,6 +43,23 @@ test("bad number edition fails", () => {
   assert.equal(result.ok, false);
 });
 
+test("quick items validate and reject bad copy", () => {
+  const edition = readJson("edition.ok.json");
+  edition.quick = [
+    {
+      id: "2026-12-07-quick-1",
+      text: "KLA 把 AI 嵌进检测设备，面向 HBM 与先进封装。",
+      category: "hardtech",
+      sourceName: "KLA",
+      sourceUrl: "https://example.com/kla",
+      publishedAt: "2026-12-05T00:00:00.000Z",
+    },
+  ];
+  assert.equal(validateEdition(edition, { candidates }).ok, true);
+  edition.quick[0].text = "标题：带冒号";
+  assert.equal(validateEdition(edition, { candidates }).ok, false);
+});
+
 test("evidence must match the category", () => {
   const edition = readJson("edition.ok.json");
   edition.items[1].evidence = "产线内嵌";

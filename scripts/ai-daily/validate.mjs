@@ -472,6 +472,33 @@ export function validateEdition(edition, options = {}) {
     if (briefCategories.size < 2) errors.push("brief 至少覆盖两个栏目");
   }
 
+  if (edition.quick !== undefined) {
+    if (!Array.isArray(edition.quick)) {
+      errors.push("quick 必须是数组");
+    } else {
+      const quickIds = new Set();
+      for (const quick of edition.quick) {
+        const label = quick?.id || quick?.text || "quick";
+        if (!isString(quick?.id) || !/^[a-z0-9-]+$/.test(quick.id)) {
+          errors.push(`${label} id 非法`);
+        } else if (quickIds.has(quick.id)) {
+          errors.push(`${label} id 重复`);
+        } else {
+          quickIds.add(quick.id);
+        }
+        if (!CATEGORIES.has(quick?.category)) errors.push(`${label} category 非法`);
+        const length = countChars(quick?.text);
+        if (length < 10 || length > 120) errors.push(`${label} text 长度 ${length}`);
+        errors.push(...checkCopy(quick?.text).map((message) => `${label} ${message}`));
+        if (!isString(quick?.sourceName)) errors.push(`${label} sourceName 非法`);
+        if (!isHttpUrl(quick?.sourceUrl)) errors.push(`${label} sourceUrl 非法`);
+        if (Number.isNaN(Date.parse(String(quick?.publishedAt ?? "")))) {
+          errors.push(`${label} publishedAt 非法`);
+        }
+      }
+    }
+  }
+
   if (!Array.isArray(edition.sourceHealth)) {
     errors.push("sourceHealth 必须是数组");
   } else {

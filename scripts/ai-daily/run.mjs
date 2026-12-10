@@ -6,7 +6,7 @@ import { SOURCES } from "./sources.mjs";
 import { computeWindow, formatShanghaiDate, formatShanghaiIso, stableId } from "./normalize.mjs";
 import { fetchAllSources } from "./fetch.mjs";
 import { dedupeItems, filterItemsByWindow, scoreItem, selectCandidates } from "./score.mjs";
-import { composeEdition } from "./compose.mjs";
+import { composeEdition, composeQuick } from "./compose.mjs";
 import { validateEdition } from "./validate.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -173,11 +173,21 @@ export async function runAiDaily(options = {}) {
   const windowedItems = filterItemsByWindow(rawItems, window);
   const deduped = dedupeItems(windowedItems);
   const selected = selectCandidates(deduped.items, {
-    limit: options.limit ?? 12,
+    limit: options.limit ?? 10,
     perCategory: 3,
     now,
     windowStart: new Date(window.windowStart),
   });
+  const selectedIds = new Set(selected.map((candidate) => candidate.id));
+  const quickCandidates = selectCandidates(
+    deduped.items.filter((candidate) => !selectedIds.has(candidate.id)),
+    {
+      limit: 8,
+      perCategory: 2,
+      now,
+      windowStart: new Date(window.windowStart),
+    }
+  );
 
   const cacheDir = path.join(root, ".cache", "ai-daily");
   await fs.mkdir(cacheDir, { recursive: true });
@@ -198,20 +208,48 @@ export async function runAiDaily(options = {}) {
     await fs.writeFile(path.join(cacheDir, "last-output.txt"), composed.raw, "utf8");
   }
 
+  let quickItems = [];
+  if (!options.fixture && quickCandidates.length > 0) {
+    try {
+      const quick = await composeQuick({ date, candidates: quickCandidates });
+      const quickMap = new Map(quickCandidates.map((candidate) => [candidate.id, candidate]));
+      quickItems = quick.items
+        .map((item) => {
+          const candidate = quickMap.get(item.candidateId);
+          if (!candidate) return null;
+          return {
+            id: `${date}-quick-${stableId(date, candidate.id).slice(0, 8)}`,
+            text: item.text,
+            category: item.category,
+            sourceName: candidate.sourceName,
+            sourceUrl: candidate.url,
+            publishedAt: candidate.publishedAt,
+          };
+        })
+        .filter(Boolean);
+    } catch {
+      // 快讯是附加内容，生成失败不影响主期。
+      quickItems = [];
+    }
+  }
+
   const sourceHealth =
     modelEdition.sourceHealth ??
     health ??
     SOURCES.map((source) => ({ id: source.id, ok: true, count: 0, error: "" }));
 
-  const edition = mapEdition({
-    date,
-    now,
-    window,
-    modelEdition,
-    selected,
-    relatedById: deduped.relatedById,
-    sourceHealth,
-  });
+  const edition = {
+    ...mapEdition({
+      date,
+      now,
+      window,
+      modelEdition,
+      selected,
+      relatedById: deduped.relatedById,
+      sourceHealth,
+    }),
+    quick: quickItems,
+  };
 
   const candidateMap = new Map(selected.map((candidate) => [candidate.id, candidate]));
   const validation = validateEdition(edition, { candidates: candidateMap });

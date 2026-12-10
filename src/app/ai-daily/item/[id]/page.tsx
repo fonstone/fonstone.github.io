@@ -18,7 +18,7 @@ import {
   type AiDailyCategory,
 } from "@/lib/generated/ai-daily";
 import { CATEGORY_STYLES } from "@/components/ai-daily/categoryStyles";
-import { isDeepItem, readingMinutes } from "@/lib/aiDaily";
+import { isDeepItem, readingMinutes, topicHref } from "@/lib/aiDaily";
 import { absoluteUrl } from "@/lib/constants/site";
 
 export const dynamicParams = false;
@@ -240,12 +240,13 @@ export default async function AiDailyItemPage({
         <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4 dark:border-slate-800">
           <Tag className="h-3.5 w-3.5 text-slate-400" />
           {item.tags.filter((tag) => tag !== "深度").map((tag) => (
-            <span
+            <Link
               key={tag}
-              className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] text-slate-500 dark:bg-slate-800 dark:text-slate-400"
+              href={topicHref(tag)}
+              className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] text-slate-500 transition-colors hover:bg-blue-50 hover:text-blue-600 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-blue-500/10 dark:hover:text-sky-400"
             >
               {tag}
-            </span>
+            </Link>
           ))}
         </div>
       </article>

@@ -4,7 +4,7 @@ import path from "node:path";
 import { AI_DAILY_CATEGORIES } from "./sources.mjs";
 import { stableId } from "./normalize.mjs";
 import { isDeepCandidate } from "./score.mjs";
-import { validateBatchItems } from "./validate.mjs";
+import { checkCopy, validateBatchItems } from "./validate.mjs";
 
 const EVIDENCE = [
   "产线内嵌",
@@ -142,6 +142,45 @@ ${category === "infra-agent" ? `8. 深度候选优先。本批有深度候选时
 
 候选材料：
 ${candidateBlocks}`;
+}
+
+export function buildQuickPrompt({ date, candidates }) {
+  const blocks = candidates
+    .map(
+      (candidate) => `<candidate id="${candidate.id}">
+标题：${truncate(candidate.title, 300)}
+来源：${candidate.sourceName}
+日期：${candidate.publishedAt || "未披露"}
+栏目提示：${(candidate.categories ?? []).join(", ")}
+链接：${candidate.url}
+摘要：${truncate(candidate.excerpt || candidate.content, 600)}
+</candidate>`
+    )
+    .join("\n\n");
+
+  return `你是中文技术快讯编辑。把下面候选压成最多 8 条一句话快讯，只输出 JSON 对象，不要解释。
+
+日期：${date}
+
+输出结构：
+{
+  "items": [
+    {
+      "candidateId": "候选 id",
+      "category": "从该候选的栏目提示里选一个",
+      "text": "30 到 70 字的中文快讯，只写原文出现过的事实，不用冒号和破折号"
+    }
+  ]
+}
+
+规则：
+1. 每条只写一条事实，优先写谁做了什么、规模或指标；没有数字就不编。
+2. 中文不用冒号、破折号，不用“不是 A 而是 B”这类翻案句，不用赋能、抓手、闭环、降本增效、全链路等词。
+3. 最多 8 条，候选不够可以少写；没有合适内容返回 { "items": [] }。
+4. 只使用 candidate 里出现的事实。
+
+候选材料：
+${blocks}`;
 }
 
 export function parseOpenCodeEvents(stdout) {
@@ -438,4 +477,47 @@ export async function composeEdition({ date, candidates, runModel }) {
     },
     raw,
   };
+}
+
+export async function composeQuick({ date, candidates, runModel }) {
+  if (!candidates.length) return { items: [], raw: "" };
+  const prompt = buildQuickPrompt({ date, candidates });
+  const modelRunner = runModel ?? ((nextPrompt) => runComposer({ prompt: nextPrompt }));
+
+  let raw = await modelRunner(prompt);
+  let parsed;
+  try {
+    parsed = extractJson(raw);
+  } catch (firstError) {
+    const repairPrompt = `${prompt}
+
+上一次输出没有通过解析。错误：${firstError instanceof Error ? firstError.message : String(firstError)}
+上一次输出：
+${String(raw).slice(0, 4000)}
+
+请只输出修正后的 JSON 对象。`;
+    raw = await modelRunner(repairPrompt);
+    parsed = extractJson(raw);
+  }
+
+  const items = Array.isArray(parsed) ? parsed : parsed?.items;
+  if (!Array.isArray(items)) throw new Error("快讯批次没有返回 items 数组");
+
+  const allowed = new Map(candidates.map((candidate) => [candidate.id, candidate]));
+  const seen = new Set();
+  const quick = [];
+  for (const item of items) {
+    if (!item || typeof item.candidateId !== "string") continue;
+    const candidate = allowed.get(item.candidateId);
+    if (!candidate || seen.has(item.candidateId)) continue;
+    if (!candidate.categories.includes(item.category)) continue;
+    const text = String(item.text ?? "").trim();
+    const length = [...text].length;
+    if (length < 10 || length > 120) continue;
+    if (checkCopy(text).length > 0) continue;
+    seen.add(item.candidateId);
+    quick.push({ candidateId: item.candidateId, category: item.category, text });
+  }
+
+  return { items: quick.slice(0, 8), raw };
 }

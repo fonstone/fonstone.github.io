@@ -3,9 +3,11 @@ import assert from "node:assert/strict";
 import {
   buildPrompt,
   buildBatchPrompt,
+  buildQuickPrompt,
   extractJson,
   parseOpenCodeEvents,
   composeEdition,
+  composeQuick,
 } from "./compose.mjs";
 
 const baseCandidate = {
@@ -157,6 +159,43 @@ test("composeEdition retries when a deep candidate exists but none is selected",
   });
   assert.equal(calls, 2);
   assert.equal(result.edition.status, "thin");
+});
+
+test("buildQuickPrompt includes candidate ids and quick rules", () => {
+  const prompt = buildQuickPrompt({ date: "2026-12-08", candidates });
+  assert.match(prompt, /kla-1/);
+  assert.match(prompt, /30 到 70 字/);
+  assert.match(prompt, /最多 8 条/);
+});
+
+test("composeQuick filters unknown ids and invalid copy", async () => {
+  const runModel = async () =>
+    JSON.stringify({
+      items: [
+        {
+          candidateId: "kla-1",
+          category: "hardtech",
+          text: "KLA 把 AI 嵌进检测设备固件，面向 HBM 与先进封装。",
+        },
+        {
+          candidateId: "missing",
+          category: "hardtech",
+          text: "这条候选不存在，应该被丢掉。",
+        },
+        {
+          candidateId: "openai-1",
+          category: "production",
+          text: "标题：这条带冒号，应该被丢掉。",
+        },
+      ],
+    });
+  const result = await composeQuick({
+    date: "2026-12-08",
+    candidates,
+    runModel,
+  });
+  assert.equal(result.items.length, 1);
+  assert.equal(result.items[0].candidateId, "kla-1");
 });
 
 test("composeEdition chunks a category into batches of at most three", async () => {

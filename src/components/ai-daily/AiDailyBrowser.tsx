@@ -11,7 +11,7 @@ import {
   type AiDailyItem,
 } from "@/lib/generated/ai-daily";
 import { CATEGORY_STYLES } from "./categoryStyles";
-import { isDeepItem, itemHref, readingMinutes } from "@/lib/aiDaily";
+import { isDeepItem, itemHref, readingMinutes, topicHref } from "@/lib/aiDaily";
 
 const CATEGORY_ORDER: AiDailyCategory[] = [
   "hardtech",
@@ -94,12 +94,13 @@ function ItemCard({ item }: { item: AiDailyItem }) {
 
       <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
         {tags.map((tag) => (
-          <span
+          <Link
             key={tag}
-            className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] text-slate-500 dark:bg-slate-800 dark:text-slate-400"
+            href={topicHref(tag)}
+            className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] text-slate-500 transition-colors hover:bg-blue-50 hover:text-blue-600 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-blue-500/10 dark:hover:text-sky-400"
           >
             {tag}
-          </span>
+          </Link>
         ))}
         <Link
           href={itemHref(item.id)}

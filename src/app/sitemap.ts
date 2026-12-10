@@ -10,6 +10,12 @@ import {
 import { absoluteUrl, toValidDate } from "@/lib/constants/site";
 import { COURSES, COURSE_HUBS } from "@/lib/constants/courses";
 import { AI_DAILY_EDITIONS } from "@/lib/generated/ai-daily";
+import {
+  ARCHIVE_PAGE_SIZE,
+  allTopicTags,
+  archiveHref,
+  topicHref,
+} from "@/lib/aiDaily";
 
 export const dynamic = "force-static";
 
@@ -38,6 +44,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: absoluteUrl("/progress"), changeFrequency: "monthly", priority: 0.3 },
     { url: absoluteUrl("/ai-daily"), changeFrequency: "daily", priority: 0.9 },
     { url: absoluteUrl("/ai-daily/archive"), changeFrequency: "weekly", priority: 0.7 },
+    { url: absoluteUrl("/ai-daily/topics"), changeFrequency: "weekly", priority: 0.6 },
   ];
 
   const categorySlugs = new Set<string>();
@@ -92,6 +99,29 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         priority: 0.5,
       });
     }
+  }
+
+  const latestGeneratedAt = toValidDate(AI_DAILY_EDITIONS[0]?.generatedAt);
+  const archiveTotalPages = Math.max(
+    1,
+    Math.ceil(AI_DAILY_EDITIONS.length / ARCHIVE_PAGE_SIZE)
+  );
+  for (let page = 2; page <= archiveTotalPages; page++) {
+    entries.push({
+      url: absoluteUrl(archiveHref(page)),
+      lastModified: latestGeneratedAt,
+      changeFrequency: "weekly",
+      priority: 0.4,
+    });
+  }
+
+  for (const tag of allTopicTags()) {
+    entries.push({
+      url: absoluteUrl(topicHref(tag)),
+      lastModified: latestGeneratedAt,
+      changeFrequency: "weekly",
+      priority: 0.5,
+    });
   }
 
   return entries;

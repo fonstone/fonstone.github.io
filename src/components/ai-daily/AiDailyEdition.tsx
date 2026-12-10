@@ -9,6 +9,7 @@ import {
   Newspaper,
   Rss,
   ShieldCheck,
+  Zap,
 } from "lucide-react";
 import {
   AI_DAILY_CATEGORIES,
@@ -68,6 +69,7 @@ export default function AiDailyEdition({
   const topSources = [...sourceCounts.entries()]
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     .slice(0, 5);
+  const quick = edition.quick ?? [];
 
   return (
     <div>
@@ -87,13 +89,21 @@ export default function AiDailyEdition({
               本期条目偏少
             </span>
           )}
-          <a
-            href="/ai-daily/rss.xml"
-            className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-slate-200 px-2.5 py-1 text-[11px] text-slate-500 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:text-slate-400 dark:hover:border-sky-500/50 dark:hover:text-sky-400"
-          >
-            <Rss className="h-3 w-3" />
-            RSS 订阅
-          </a>
+          <div className="ml-auto flex items-center gap-2">
+            <Link
+              href="/ai-daily/topics"
+              className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 px-2.5 py-1 text-[11px] text-slate-500 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:text-slate-400 dark:hover:border-sky-500/50 dark:hover:text-sky-400"
+            >
+              主题
+            </Link>
+            <a
+              href="/ai-daily/rss.xml"
+              className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 px-2.5 py-1 text-[11px] text-slate-500 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:text-slate-400 dark:hover:border-sky-500/50 dark:hover:text-sky-400"
+            >
+              <Rss className="h-3 w-3" />
+              RSS 订阅
+            </a>
+          </div>
         </div>
 
         <h1 className="mt-5 text-3xl font-semibold tracking-tight text-slate-900 md:text-4xl dark:text-slate-100">
@@ -196,6 +206,37 @@ export default function AiDailyEdition({
             <div className="mt-6">
               <AiDailyBrowser items={edition.items} notes={edition.notes} />
             </div>
+          )}
+
+          {edition.status === "ok" && quick.length > 0 && (
+            <section className="mt-6 rounded-2xl border border-amber-200/70 bg-amber-50/40 p-4 dark:border-amber-500/20 dark:bg-amber-500/5">
+              <div className="flex items-center gap-2">
+                <Zap className="h-4 w-4 text-amber-500" />
+                <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-100">
+                  快讯
+                </h2>
+                <span className="text-[11px] text-slate-400 dark:text-slate-500">
+                  {quick.length} 条
+                </span>
+              </div>
+              <ul className="mt-3 grid gap-1.5 sm:grid-cols-2">
+                {quick.map((item) => (
+                  <li key={item.id}>
+                    <a
+                      href={item.sourceUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="block rounded-xl px-3 py-2 text-xs leading-relaxed text-slate-600 transition-colors hover:bg-white/70 hover:text-blue-700 dark:text-slate-300 dark:hover:bg-slate-900/40 dark:hover:text-sky-300"
+                    >
+                      {item.text}
+                      <span className="mt-1 block text-[10px] text-slate-400 dark:text-slate-500">
+                        {item.sourceName} · {item.publishedAt.slice(0, 10)}
+                      </span>
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </section>
           )}
         </div>
 

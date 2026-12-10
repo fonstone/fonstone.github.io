@@ -142,6 +142,7 @@
     "itemIds": ["2026-12-06-kla-ai-metrology", "...", "..."]
   },
   "items": [],
+  "quick": [],
   "stats": {
     "candidates": 42,
     "selected": 8,
@@ -322,7 +323,8 @@ opencode run --standalone --archived --format json --agent ai-daily-composer \
 - `/ai-daily` 显示最新一期，页头提供 RSS 订阅入口。
 - `/ai-daily/[date]` 显示指定日期的一期，`generateStaticParams` 从已生成的数据读取。
 - `/ai-daily/item/[id]` 显示单条详情，包含完整摘要、为什么今天看、落地要点、一手来源块、同一事件的其他报道和上一条/下一条。
-- `/ai-daily/archive` 显示全部往期，按月份分组。搜索只收最近 60 期，但归档页保留全部日期。
+- `/ai-daily/archive` 显示全部往期，按月份分组，每 10 期一页；第 2 页起走 `/ai-daily/archive/p/[page]`。
+- `/ai-daily/topics` 显示主题索引，`/ai-daily/topic/[tag]` 显示同一标签的跨期条目。
 - `/ai-daily/rss.xml` 输出最近 60 条日报条目的 RSS，带分类、标签、摘要和原文链接。
 - 页面元数据标题用“AI 落地与系统研究日报”，描述写明覆盖硬科技落地、生产系统、AI Infra 与 Agent、芯片微架构。
 - 没有数据时显示空状态和生成命令，不报 404。
@@ -348,7 +350,8 @@ opencode run --standalone --archived --format json --agent ai-daily-composer \
    - `thin` 期隐藏筛选栏。
 4. **条目列表**
    - 按栏目分组，组内按 `score` 排序。
-   - 每条卡片包含标题、摘要、落地要点三列小表、证据与证明方式徽标、来源与日期、标签、原文链接。
+   - 每条卡片包含标题、摘要、证据与证明方式徽标、阅读时长、来源与日期、标签、详情页链接和原文链接；落地要点放在单条详情页。
+   - 主条目之后渲染“快讯”区，最多 8 条，每条一句话、来源和原文链接。
    - `keyFacts` 用 `label` 和 `value` 两列，窄屏堆叠。
    - 有 `related` 时在来源行下面加一行“同一事件的其他报道”，最多两条。
    - `notes` 显示在列表末尾，用一条浅色提示条，不塞进每张卡片。

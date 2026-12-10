@@ -84,6 +84,15 @@ export type AiDailyItem = {
   score: number;
 };
 
+export type AiDailyQuick = {
+  id: string;
+  text: string;
+  category: AiDailyCategory;
+  sourceName: string;
+  sourceUrl: string;
+  publishedAt: string;
+};
+
 export type AiDailyEdition = {
   date: string;
   generatedAt: string;
@@ -96,6 +105,7 @@ export type AiDailyEdition = {
     itemIds: string[];
   };
   items: AiDailyItem[];
+  quick?: AiDailyQuick[];
   stats: {
     candidates: number;
     selected: number;

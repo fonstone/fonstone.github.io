@@ -1,0 +1,272 @@
+---
+title: "AI Infra 的四条解耦路线，收益都卡在同一道除法上"
+description: "从 2025 到 2026 年的编译栈、算力池、内存分层和端边云四类工作出发，拆开四条路线的机制、数字与新代价，并给出一套按复用收益和协调成本估算的判断方法。"
+date: "2026-12-13"
+tags: ["AI Infra", "AI 编译器", "GPU 池化", "CXL", "端边云", "投机解码", "MLSys 2026", "SOSP 2025"]
+---
+
+阿里云模型市场的工程团队要为几十个模型留卡。模型参数从 1.8B 到 72B，大部分一天只被调用几次，峰值却要按整卡预留，问题在于这些卡大部分时间都在空转。Aegaeon 部署后，同样的模型组合从 1192 张 H20 降到 213 张，省下 82% 的 GPU。省下的 979 张卡，直接对应采购和机房开支，运维也不必再为每个长尾模型单独留一张卡。
+
+这件事把 2025 到 2026 年 AI Infra 的一条主线摆到了明面上。编译、算力池、内存分层、端边云四条研究路线，都在把原本绑死的资源拆开，再按更细的粒度重新匹配。
+
+拆开本身不产生收益。收益来自复用，代价来自每次复用前的切换、搬运，以及重新搜索和验证。四条线走到今天，卡的都是同一道除法，复用省下的时间能不能覆盖这些成本。
+
+这四个方向更像一条链上的四道坎，解决前一道，后一道才会露出来。
+
+先看这四道坎怎么一道接一道，再把四组数字放进同一张表。
+
+## 一、四条线其实在解同一道题
+
+四条线看起来各管一段，拆开看，都是把一种绑定改成资源池加匹配器。
+
+| 被拆开的绑定 | 上一代的症状 | 这一代的抽象 | 每次匹配要付的成本 |
+|---|---|---|---|
+| 算子与硬件 | 新注意力变体要手写内核，换芯片再写一遍 | 编译器中间表示、e-graph、事件张量 | 编译搜索、合法性验证、动态形状运行时 |
+| 模型与 GPU | 一卡一模型，长尾模型空转 | 词元级调度、XQueue、算力切分 | 切换、缓存同步、服务等级预测 |
+| 容量与显存 | 长上下文缓存装不下，拷贝多 | CXL 池、近内存计算、量化分层 | CXL 延迟、软件一致性、预取命中 |
+| 算力与位置 | 端侧算不动，云侧网络往返高 | 分割推理、投机解码、缓存分发 | 网络往返、接受率、状态同步 |
+
+表格里的四行有一个共同结构。先造一个能跨组件、跨硬件的抽象，让资源不再和某一个使用者绑死；再在这个抽象上做更细的匹配；最后为每次匹配付一次切换或搬运的成本。
+
+把这件事想成共享工位。固定工位空着也是空着，共享之后利用率上去，代价是每次换座要搬电脑、重新登录、等网络。工位共享得越细，匹配越准，搬东西越频繁。这个类比只解释复用和切换的取舍，不解释 CXL 的缓存一致性，也不解释编译器怎么搜索。
+
+写成式子更直接。一次细粒度匹配的净收益，等于复用次数乘每次省下的时间，减去切换开销、搬运开销、搜索验证成本和失效重算。净收益小于零，细粒度就不成立。
+
+这条式子能解释两个方向相反的选择。Aegaeon 先把切换开销降了 97%，才敢按 token 调度。Beluga 把 CXL 池留给冷 KV，因为交换机延迟和单机带宽撑不起热 KV。
+
+把四种绑定和同一道门槛画在一起，关系是这样。
+
+<MermaidDiagram chart={`flowchart LR
+    subgraph B["被拆开的绑定"]
+        B1["算子 ↔ 硬件"]
+        B2["模型 ↔ GPU"]
+        B3["容量 ↔ 显存"]
+        B4["算力 ↔ 位置"]
+    end
+    subgraph A["这一代的抽象"]
+        A1["编译器 IR / e-graph / 事件张量"]
+        A2["词元调度 / XQueue / 切分"]
+        A3["内存池 / 近内存 / 量化分层"]
+        A4["分割推理 / 投机解码 / 缓存分发"]
+    end
+    B1 --> A1
+    B2 --> A2
+    B3 --> A3
+    B4 --> A4
+    A1 --> G{"复用收益 大于 切换 + 搬运 + 重算?"}
+    A2 --> G
+    A3 --> G
+    A4 --> G
+    G -->|"是"| Y["粒度继续变细"]
+    G -->|"否"| N["退回粗粒度"]
+`} />
+
+图里没有画具体的芯片和协议，只画了决策顺序。四种抽象先改变资源的组织方式，再让匹配粒度变细，最后都要过同一道门槛。
+
+四条线各有一个核心痛点，这四个痛点排成一条链。先把这条链摆出来，再看每条线的具体系统。
+
+## 二、四个痛点排成一条链
+
+这四个痛点一个接一个露出来，前一环松一点，后一环就会顶上来。先说清每一环，后面的系统才知道自己在补哪一处。
+
+第一环在算子生成。新模型带来新算子，新硬件带来新指令集，适配成本按算子数乘硬件数增长。传统编译器又按固定顺序改写，前一步的选择会把后一步的优化空间关掉。解法是把算子生成、布局选择和调度决策收进统一的编译器中间表示，用等价图保留不同写法，用 LLM 提出候选，把手写模板变成可搜索的编译问题。算子生成的问题缓解了，模型还是把整张卡占着。
+
+第二环就卡在这里，模型与卡绑在一起。一个模型占一张卡，长尾模型一天只被调用几次，卡却要按峰值预留。多模型复用、硬件分区和时间片都能提高共享度，但模型切换一次要几秒，切得越细越不划算。解法是把调度单位压到词元或命令，用组件复用和缓存同步把切换成本压下去，再按硬件能力分级抢占。卡能共享了，缓存却还锁在显存里。
+
+第三环从这里开始，缓存容量不够。显存带宽高，容量小，长上下文一来，注意力缓存按词元线性增长，权重加缓存很快超过单卡容量。把缓存下沉到主机内存或远程内存池能扩容量，但多一次拷贝就多一次延迟，热缓存来回搬会把算力省下的时间吃掉。解法是把容量扩展到共享内存池、主机内存和 SSD，把计算搬到数据旁边，把量化精度和内存层级对应起来。缓存能扩了，算力却还钉在位置上。
+
+第四环再往外一步，算力绑在位置上。端侧算力小，云侧算力大，但每生成一个词元就要一次往返，网络延迟会占掉一步解码的大头。整任务路由或按层分割能分工，端侧却要等云端返回才能继续，这段等待把网络延迟写进关键路径。解法是用小模型先猜、大模型一次验证的办法，把多个词元摊到一次往返；让边侧草稿和云侧验证同时进行；用缓存分发减少重复传输。位置能拆了，网络往返和状态同步又顶上来。
+
+这条链就是后面四节的顺序。
+
+## 三、编译栈，算子离开手写模板
+
+第一环落在编译栈上。编译栈要补的缺口有两个。一个是算子与硬件之间的绑定，一个新模型带来一种新的注意力变体，工程团队就要写一个新内核，内核是 GPU 上执行的一段并行程序；换一家芯片，又要重写一遍。适配成本按算子数乘硬件数增长，论文里常写成 O(m×n)。另一个是复合系统里的优化决策分散在不同栈里，LLM、检索、工具调用各管一段，端到端收益被最保守的一段吃掉。
+
+伊利诺伊大学香槟分校的 ApproxMLIR 盯的是第二个缺口。IR 是编译器内部表示程序的数据结构，MLIR 是一套可扩展的编译器 IR 框架。它把 LLM、检索、工具调用的近似策略放进同一个 IR 里，让编译器一起做变换，运行时再按质量预算选。`approx` 方言把近似策略写成 IR 的一部分，`approx-opt` 在 ML 和非 ML 组件上一起做变换。论文在 LLM+RAG 的 KB 任务上报告，9% 质量损失下 3.04 倍加速，6% 质量损失下 2.64 倍。代价是要先定义可接受的质量损失，还要有运行时选择机制；质量预算定得太松，加速是假的，定得太紧，收益又被保守段吃掉。
+
+Flashlight 补的是第一个缺口里的注意力变体部分。FlexAttention 用静态模板覆盖了一部分注意力变体，模板覆盖不到的，还得手写。Flashlight 把 PyTorch 编译流程当作融合和分块的入口，直接从注意力程序生成 FlashAttention 风格的内核，不需要静态模板，也能处理数据依赖的注意力模式。论文报告的性能与 FlexAttention 相当或更好。代价在编译器覆盖面和后端适配上，不是所有形状都能自动落到理想内核。
+
+nncase 把优化空间从单个算子拉到整张图。它用一个叫 e-graph 的图结构做表达式重写，这种结构把等价写法都保留下来，避免传统编译器一遍遍改写到死胡同。等价图搭好之后，它在图上全局搜索计算和数据移动策略。Auto Vectorize 管异构计算单元，Auto Distribution 管并行策略和通信，Auto Schedule 管片上缓存。论文在 Qwen3 系列上报告，性能超过 MLC LLM 和 Intel IPEX，CPU 端接近手写的 llama.cpp。代价是 e-graph 会膨胀，抽取哪个等价式仍要靠代价模型，编译时间也跟着上去。
+
+Event Tensor Compiler 补的是动态形状。传统 megakernel 把多个算子塞进一个持久化内核，省掉启动开销，但形状一变或数据依赖一强，静态调度就失效。ETC 把 GPU 流式多处理器（SM）级的同步事件提升成 IR 里的一等张量，让编译器在符号形状下也能安排任务依赖，再生成静态或动态负载均衡的持久化内核。论文报告它在 LLM 服务延迟上有竞争力，同时降低预热开销。代价是运行时调度和正确性验证更复杂，动态任务图一旦估错，长尾任务会把收益吃掉。
+
+LLM 引导的搜索是另一条路。AutoSparse 让 LLM 提出融合分组和数据流顺序，编译器负责合法性校验，再用 roofline 模型按算力和带宽上界排序，在 GCN 和 GraphSAGE 上做到与手调相当。ELTC 用适合语言模型的结构化文本 IR，把编译过程变成文本生成，相比 Ansor-TenSet 报告 34.07 倍编译加速，收敛后平均性能 1.06 倍。Together AI 的 Together Compiler 让 agent 重写并融合前向内核，在 B200 上跑 Llama 3.2 1B，报告 2118 tokens/s，比手写 megakernel 的 1649 tokens/s 高 28%。这些数字的共同点是，LLM 负责提出候选，合法性校验和性能筛选仍由编译器或测试把关。代价是 LLM 推理本身要花钱，候选不稳定，必须有校验和回退。
+
+编译栈的优化单位，从单个算子走到内核和整图。难点也从写代码变成搜索和验证。算子能自动生成了，下一个问题是这些算子要跑在哪张卡上，卡又该怎么分给不同的模型。
+
+## 四、算力池，把模型从 GPU 上拆下来
+
+第二环落在算力池上。答案是把卡池化，让多个模型共享一张卡。
+
+Aegaeon 的论文统计了阿里云模型市场的 779 个模型。94.1% 的模型只贡献 1.35% 的请求，却占着 17.7% 的 GPU。请求集中在少数热门模型上，长尾模型按峰值留卡，大部分时间在空转。
+
+Aegaeon 的做法是把调度粒度压到 token。token 是模型生成文本的最小单位，可以是一个词或词的一部分。每生成一个 token，调度器决定下一步是继续当前模型，还是切换到一个等待中的模型。这个决定要预测每个 token 的执行时间，还要把切换成本压到足够低。论文用组件复用、显式内存管理和细粒度 KV 同步，把自动扩缩容开销降了 97%。结果是一张 GPU 最多同时服务 7 个模型，有效吞吐提升 1.5 到 9 倍，请求到达率提升 2 到 2.5 倍，在阿里云模型市场的部署里，卡数从 1192 降到 213。代价是调度器要理解每个模型的 SLO，也就是服务等级目标，切换还是要花时间，长尾不够长、模型不够多时，收益会迅速变小。
+
+XSched 补的是跨厂商的切换成本。XPU 是 GPU、NPU、ASIC、FPGA 这类加速器的统称。它把每个任务抽象成可抢占的命令队列 XQueue，再把抢占能力分成三级。Lv1 只能拦还没下发的命令，抢占延迟等于队列里已下发命令的总时长。Lv2 能停掉已下发但还没执行的命令，延迟缩到当前一条命令。Lv3 能中断正在执行的命令，在 GV100 上 P99 尾延迟是 32 微秒，意思是 99% 的抢占都在 32 微秒内完成。XSched 在 10 种 XPU、7 套软件栈上实现了这套抽象，高优任务 P99 比原生调度好 2.10 倍，NPU 和 GPU 一起跑时前台 NPU 任务 P99 好 2.63 倍。代价是 Lv3 依赖硬件能力，CUDA Graph 这种单命令任务要么上 Lv3，要么先切片；跨厂商的资源表示也还没有统一。
+
+华为的 `Flex:ai` 走的是切分路线。发布材料说它能把单张 GPU 或 NPU 按 10% 的粒度切成虚拟算力单元，让小模型不必独占整卡，算力平均利用率提升 30%。它还把跨节点的空闲 XPU 聚合成共享池，用调度器按任务匹配多品牌、多规格的算力。代价是软切分比 NVIDIA 的 MIG 硬件分区灵活，隔离和干扰控制要靠调度层补，跨节点池化还依赖网络和运维系统。这个 30% 是厂商发布数字，不是第三方复现。
+
+DOPS 把算子放置和权重布局放在一起调。它针对 NPU 加 PIM 的异构平台，PIM 是把一部分计算放进内存阵列，减少数据搬运。它先用 Bifocal 调度器决定每个算子放在 NPU 还是 PIM，再用权重布局仲裁器选 Linear、NPU_OPT 或 PIM_OPT。论文报告几何平均加速 1.20 到 2.23 倍，叠加权重布局仲裁器 WLA 再快 1.28 到 1.33 倍。代价是它依赖特定异构硬件的编译和运行时支持，换一套平台就要重做代价模型。
+
+算力池的调度单位，从整模型走到 token 和命令。它的上限受两件事约束。一件是最慢设备的 Amdahl 定律，加速比受不能并行的那一部分限制。另一件是跨厂商资源表示还没有统一。卡池能把模型挪来挪去，KV 却还得待在 HBM 里。
+
+## 五、内存分层，把容量从 HBM 上拆下来
+
+第三环落在内存上。答案是把缓存从 HBM 里挪出来。
+
+HBM 是 GPU 上的高带宽显存，KV 缓存是注意力层为每个 token 保存的键值向量，用来避免重复计算。Llama 3 70B 的 KV 账要先从层数和头数算起，它有 80 层、8 个 KV 头、每个头 128 维。按 FP16 算，每个 token 的 KV 是 320 KiB，128K 上下文就是 42.9 GB，按 1 GB 等于 10 亿字节算。再把 70B 模型按 8-bit 权重算成约 70 GB，加上这份 KV，一张 96 GB 的 H20 就装不下了，只能把 KV 下沉到主机内存、CXL 池或 SSD。
+
+CXL 是一种让 CPU、GPU 和内存设备共享内存的互连标准，RDMA 是远程直接内存访问。Beluga 把 CXL 2.0 交换机做成共享内存池。它用 XConn XC50256 交换机连 16 台服务器和 8 TB 内存，池子总带宽 1 TB/s，交换机的最小 64 字节延迟约 750 ns。GPU 通过 CXL 直接用 load/store 指令访问远端内存，不需要 RDMA 的 bounce buffer 和轮询。Beluga-KVCache 在 vLLM 这个推理引擎里报告，相比 RDMA 方案 TTFT 降低 89.6%，TTFT 是首 token 延迟，吞吐提升 7.35 倍。代价是 CXL 2.0 不支持多主机硬件缓存一致性，软件要自己处理 flush 和 invalidate；单台服务器的 GPU 访问带宽受 PCIe 根复合体限制，实测只有 26 GB/s，池子的 1 TB/s 是聚合值，不是单机值。
+
+GH200 这类超芯片走的是另一条路，把 HBM 和主机内存做成一致地址空间，编程简单，但超出 HBM 后，GPU 访问主机内存要走 NVLink-C2C，带宽从 HBM 的 4 TB/s 掉到 900 GB/s 级别，性能会明显下降。一致寻址省了软件复杂度，没有省掉物理带宽差。
+
+CXL-SpecKV 在 CXL 池上加 FPGA 压缩和投机预取。它把 KV 最高压缩 4 倍，预取下一批 token 的缓存页，报告吞吐比纯 GPU 高 3.2 倍，内存成本低 2.8 倍。代价是压缩和解压带来额外延迟，论文报告单 token 延迟增加 8%；预取命中率不够时，压缩省下的带宽会被 miss 吃掉。
+
+NELSSA 把长上下文请求放到近内存计算层。短请求留在 GPU，长请求路由到 PNM，PNM 是近内存处理，把计算放到内存旁边。PNM 端直接做稀疏注意力，避免把 KV 搬回 GPU。论文报告解码吞吐最高 5.5 倍，P99 延迟最高降低 15 倍。代价是它只适合长上下文和稀疏注意力，请求放置错了会拖慢短请求；PNM 硬件也还不是通用货架产品。
+
+StrataFlux 把量化残差放到主机内存和 SSD。HBM 里放低比特权重和 KV，主机内存放精调比特，SSD 放更低位的数据，解码时按需流式取回。它在 128K 上下文下，用 3-bit 权重加 2-bit KV，做到和 vLLM 的 4-bit AWQ 加 8-bit KV 相当的困惑度和速度，显存约一半。代价是残差取回要占带宽，调度不好会卡住生成；这是 2026 年 11 月的预印本，还没有看到独立复现。
+
+FengHuang 把内存和计算进一步解耦。它用多层共享内存、主动张量分页和近内存计算，把本地显存需求压下去。论文的模拟结果显示，本地显存最多减少 93%，GPU 计算量节省 50%，跨 GPU 通信快 16 到 70 倍。代价是这些数字来自模拟，不是生产实测；主动分页的预测错了，收益会反过来变成停顿。
+
+SGLang 是一个推理框架，它的 Unified Memory 解决的是另一类碎片。混合注意力模型同时有全注意力 KV、滑动窗口 KV 和循环状态，启动时按固定比例切分，一种池满了另一种还空着。SGLang 把三类状态放进同一块连续的 GPU 显存，也就是一个 arena，从两端向中间分配，用 compaction 把分散的空洞合并。博客报告，在 Qwen3.5-4B 上保留的前缀数量是原来的 1.9 倍，28 个返回请求的总时间减少 37.9%。代价是页布局要改成 page-major，按页把所有层的 KV 放在一起，部分注意力后端不支持，K 和 V 头数要一样；TPOT 是每个输出 token 的间隔，在五个模型上从快 0.81% 到慢 1.32%，收益在内存利用率，不在计算速度。
+
+内存分层的单位，从整块 HBM 走到页、层和精度。它的上限由 CXL 延迟、预取命中率和软件一致性共同决定。内存能跨机柜共享了，算力能不能跨地域共享？
+
+## 六、端边云，把算力从位置上拆开
+
+第四环落在端边云上。答案是把算力拆到网络两端。
+
+把 Mistral 7B 切成两段，前两层和最后两层留在本地 RTX 3090，中间 28 层放到云端 A100，约 80ms 广域网链路上顺序解码只有 8.3 tokens/s。拆开每步的 120.2ms，网络往返占 77.4ms，64%。端侧和云侧的 GPU 计算加起来 42.1ms，一半以上的时间在等网络。
+
+隐私感知分割推理把嵌入层和反嵌入层留在本地，原始 token 不出可信域，只传中间激活。lookahead 是一种并行解码方法，一次猜多个后续 token，再一起验证。它把 lookahead 解码搬到广域网上，用一次往返验证多个候选 token。论文在 80ms 链路上报告 Mistral 7B 8.7 到 9.3 tokens/s，NeMo 12B 7.8 到 8.7 tokens/s，12B 模型本地显存只要 4.9 GB。隐私一侧，2 层分割时攻击者能恢复约 59% 的 token，8 层分割降到约 35%。代价是它提供的是架构隔离，不是密码学保证；本地层如果是公开权重，云侧拿到同样的权重后，攻击会更强；吞吐仍比本地全量推理慢 3 到 5 倍。
+
+投机解码先用一个小模型猜几个 token，再让大模型一次验证，猜对的留下，猜错的改掉。SPADE 把草稿模型放到边缘，云端只做批量验证。边缘用 LLaMA-3.2-1B 生成草稿，云端用 LLaMA-3.1-8B 一次验证，接受的 token 留下，第一个拒绝的位置由云端纠正。论文报告云端调用减少 76% 到 77.4%。摘要写的是零损失，表里的任务总分是 4.38。全云模型的对应分数是 4.45，更准确的说法是接近全云模型。代价是接受率取决于草稿模型和目标模型的匹配程度，草稿太弱或任务太发散，云端调用又会涨回去。
+
+PicoSpec 把边侧草稿和云侧验证做成异步流水线。边侧不等云侧返回，先按假设被接受继续生成下一批；云侧收到部分草稿就开始预验证；拒绝时边侧回滚 KV 并纠正。它还把拒绝采样拆开，只传候选 token 的概率，不传整个词表分布，把上行压到 50 字节以内。论文在 Jetson AGX 加 A100 上报告，Llama 1B 对 70B 最高 2.9 倍加速，Qwen 0.6B 对 32B 是 1.13 到 1.45 倍。代价是拒绝会让流水线回滚，接受率低时收益退化到同步基线；实现复杂度也比同步投机解码高。
+
+Early Exit 协同解码在云端验证模型里加早期退出，验证到一半就能吐 token，端侧利用等待时间预生成下一批草稿。论文报告相比纯云自回归解码延迟降低 35%，叠加预草稿再提升 11%，在 Unitree Go2 四足机器人的 VLM 控制场景实测提速 21%。代价是要改目标模型的结构，不是 plug-and-play；早期退出的阈值要在精度和延迟之间调。
+
+系统层还有两条更粗的线。中兴的 KVCDN 把 CDN 改造成张量感知的 KV 缓存分发网络，做云边分级路由和联合调度。华为的《物理智能云边端协同架构研究报告》提出“三域协同·一网贯通”，端侧实时闭环、边侧增强智能、云侧全局演进。这两份工作在材料里没有给出可比的端到端数字，放在这里是为了说明端边云不只有投机解码一条路。
+
+端边云的单位，从整任务走到草稿 token 和层。它的上限由网络往返时间 RTT 和接受率决定，状态同步是隐藏的成本。四条线各自走到哪，放在一张表里看。
+
+## 七、四条线的共同边界
+
+把四个方向放在同一张表里，先看它们各自拆开了什么，再看代价和成熟度。
+
+| 方向 | 拆开的绑定 | 优化单位 | 代表结果 | 新代价 | 现在的位置 |
+|---|---|---|---|---|---|
+| 编译栈 | 算子与手写模板、单一硬件 | 内核、整图 | ApproxMLIR 3.04 倍；Flashlight 覆盖任意注意力；nncase 在 Qwen3 上超过 MLC LLM 和 IPEX | 搜索和验证成本，动态形状运行时开销 | 论文与工业界同时推进 |
+| 算力池 | 模型与 GPU | token、命令 | Aegaeon 1192 到 213；XSched 10 种 XPU，Lv3 P99 32 微秒 | 切换延迟，SLO 预测，跨厂商抽象缺失 | 已有线上部署 |
+| 内存 | 容量与 HBM | 页、层、精度 | Beluga TTFT 降 89.6%；CXL-SpecKV 3.2 倍；NELSSA 5.5 倍 | CXL 延迟，软件一致性，预取命中率 | 原型和早期硬件 |
+| 端边云 | 算力与位置 | 草稿 token、层 | SPADE 云端调用少 76%；PicoSpec 2.9 倍；分割推理 8.7 到 9.3 tokens/s | RTT，接受率，状态同步 | 预印本和场景验证 |
+
+这张表里最容易被忽略的是最后一列。四个方向的成熟度不一样，不能拿编译栈的 3 倍去要求内存池也马上上线。编译栈已经在工业界同时推进，算力池有线上部署，内存池还在原型和早期硬件阶段，端边云更多是预印本和场景验证。
+
+判断可以落到四个问题上。复用频率有多高，每次复用省下多少时间，每次切换和搬运要花多少时间，预测错了要重算多少。四个问题里有一个答不上来，先别把粒度做细。
+
+| 方向 | 值得做细的条件 | 不该做细的条件 |
+|---|---|---|
+| 编译栈 | 模型和内核相对稳定，编译时间能摊薄 | 模型每周换，编译时间比收益还长 |
+| 算力池 | 长尾模型多，请求稀疏，SLO 可分层 | 所有模型都热，切换会破坏 SLO |
+| 内存 | 冷 KV、前缀缓存、长上下文 | 热 KV 每一步都要读，CXL 带宽撑不住 |
+| 端边云 | RTT 稳定在 100ms 内，接受长度大于 1.15 | 网络 200ms 以上，草稿和目标对不齐 |
+
+看完眼前的条件，再往远处看，四条线还有四个共同方向。优化单位继续变细，模型、算子、HBM 这些整块单位被拆成 token、内核和页。软硬件重新一起设计，CXL、近内存、NPU 加 PIM 都是先有硬件，再有系统。LLM 开始参与系统决策，编译器、调度器、内存管理都能看到它的影子。每个方向都在造统一抽象，MLIR 方言、XQueue、CXL 内存池、KV 分发网络，都是为了让资源能跨组件匹配。
+
+往前看一年，四条线的方向也不难猜。编译栈会从单算子融合走向整图联合优化，算力池会等跨厂商的资源表示，内存会等 CXL 3.x 的商用硬件，端边云会被具身智能推着走。这些是方向，不是时间表。
+
+四行条件和四个方向合起来，就是开头那道除法。细粒度不是免费的，它把一次大切换拆成很多次小切换，只有小切换的总成本低于省下的空转和重算，才划算。
+
+## 八、你的负载要算哪几个数
+
+判断既然落在一道除法上，就先把自己负载里的几个数算出来。这个脚本只算几个容易核对的数，用来做初筛，不能替代性能模型。它把前面几个方向里最容易算的数放在一起，先判断值不值得往下做。
+
+```python
+from dataclasses import dataclass
+
+@dataclass
+class Model:
+    layers: int
+    kv_heads: int
+    head_dim: int
+    bytes_per_elem: int = 2
+
+def kv_per_token(m: Model) -> int:
+    # K 和 V 各一份，每层、每个 KV 头、每个维度
+    return 2 * m.layers * m.kv_heads * m.head_dim * m.bytes_per_elem
+
+def kv_total_gb(m: Model, seq_len: int, batch: int = 1) -> float:
+    return kv_per_token(m) * seq_len * batch / 1e9
+
+llama70b = Model(layers=80, kv_heads=8, head_dim=128)
+print("KV/token", kv_per_token(llama70b), "bytes")
+print("128K KV", round(kv_total_gb(llama70b, 131072), 1), "GB")
+print("CXL fetch", round(kv_per_token(llama70b) / 26e9 * 1e6, 1), "us")
+print("edge tok/s", round(1.25 / (0.080 + 0.043), 1))
+print("tokens to amortize", round(1.0 / 0.020))
+```
+
+```text
+KV/token 327680 bytes
+128K KV 42.9 GB
+CXL fetch 12.6 us
+edge tok/s 10.2
+tokens to amortize 50
+```
+
+第一行 327680 字节就是 320 KiB。第二行 42.9 GB 是按 131072 个 token 算的，和前面的账对上。
+
+第三行用 Beluga 论文里单台服务器 26 GB/s 的 GPU 访问带宽，不是池子的 1 TB/s。320 KiB 走 26 GB/s 要 12.6 微秒。这个数远小于重算一个 token 的时间，所以冷 KV 下沉值得；如果每个 token 都要读一遍，12.6 微秒乘上 token 数就是另一笔账。
+
+第四行用分割推理论文的 80ms RTT 和 43ms 固定开销，接受长度 1.25。算出来 10.2 tokens/s，和论文在 80ms 链路上测到的 8.7 到 9.3 在同一量级。接受长度掉到 1.0，只有 8.1 tokens/s，低于顺序解码的 8.3，这就是为什么论文说 80ms 下接受长度要超过 1.15 到 1.20。
+
+第五行把一次 1 秒的模型切换摊到 20ms 的 token 间隔上，需要 50 个 token 才能摊平。Aegaeon 把切换开销降 97%，再把切换藏进预取和 KV 同步，才让这个数降到可以接受的范围。
+
+| 方向 | 先量什么 | 什么算好 | 常见误判 |
+|---|---|---|---|
+| 编译栈 | 编译时间、内核加速、端到端加速、精度损失 | 端到端加速大于编译摊销，精度在预算内 | 拿单算子加速当整网收益 |
+| 算力池 | 切换延迟、SLO 达成率、有效吞吐、卡数 | 切换能被预取藏住，SLO 不降 | 拿离线吞吐当线上延迟 |
+| 内存 | TTFT、吞吐、CXL 带宽、预取命中率 | 冷 KV 命中率高，TTFT 降 | 拿池子聚合带宽当单机带宽 |
+| 端边云 | tokens/s、云端调用数、接受长度、隐私恢复率 | 接受长度大于盈亏点，隐私达标 | 把云端调用降幅当端到端延迟降幅 |
+
+还有三个数字不能拼在一起。Aegaeon 的 82% 是卡数降幅，不是单卡吞吐提升。Beluga 的 7.35 倍是相对 RDMA 方案的吞吐，不是相对本地 HBM。SPADE 的 76% 是云端调用降幅，不是端到端延迟降幅。把它们拼成一句话，读者会以为它们共享同一个基线。
+
+## 九、细粒度的适用边界
+
+把这些数算完，再回头看四条线，最值得带走的还是一道除法。细粒度只在复用收益大于切换、搬运、搜索验证和失效重算的总成本时成立。
+
+如果你现在要选一条线动手，先做三步。第一步，量出你现在的空转、重算和搬运各占多少时间，不要从论文的倍数开始。第二步，算每次复用能省多少，切换和搬运要花多少，预测错了要重算多少。第三步，只有比值大于 1，才考虑上更细的粒度；否则先把粗粒度做稳，把切换成本压下去。
+
+举一个具体的动作。拿你手上模型的 config，算出每 token 的 KV 字节数，再算 128K 上下文总量。然后用你测到的 RTT 和接受长度算一遍端边云。这几个数都算完，再决定是买 CXL 池、买卡，还是先把调度器改好。
+
+粒度可以细，前提是算得过账。
+
+## 参考资料
+
+1. Xiang 等，Aegaeon，Effective GPU Pooling for Concurrent LLM Serving on the Market，SOSP 2025，[论文 PDF](https://ennanzhai.github.io/pub/sosp25-aegaeon.pdf)
+2. Shen 等，XSched，Preemptive Scheduling for Diverse XPUs，OSDI 2025，[论文页面](https://www.usenix.org/conference/osdi25/presentation/shen-weihang)
+3. Ren 等，ApproxMLIR，Accuracy-Aware Compiler for Compound ML System，MLSys 2026，[论文页面](https://proceedings.mlsys.org/paper_files/paper/2026/hash/bbd3e0e9913824bbc46e7e87b11461ae-Abstract-Conference.html)
+4. You 等，Flashlight，PyTorch Compiler Extensions to Accelerate Attention Variants，MLSys 2026，[论文页面](https://proceedings.mlsys.org/paper_files/paper/2026/hash/bc52716d13d2d72ea0f335667d86c0f8-Abstract-Conference.html)
+5. Guo 等，nncase，An End-to-End Compiler for Efficient LLM Deployment on Heterogeneous Storage Architectures，arXiv 2512.21571，[论文页面](https://arxiv.org/abs/2512.21571)
+6. Jin 等，Event Tensor，A Unified Abstraction for Compiling Dynamic Megakernel，MLSys 2026，[论文页面](https://arxiv.org/abs/2604.13327)
+7. Lacouture 等，LLM-Guided Autoscheduling for Large-Scale Sparse Machine Learning，NeurIPS 2025，[论文页面](https://neurips.cc/virtual/2025/129123)
+8. ELTC，An End-to-End Large Language Model-Based Tensor Compilation Optimization Framework，APLAS 2025，[论文页面](https://link.springer.com/chapter/10.1007/978-981-95-3585-9_12)
+9. Together AI，Last year we built megakernels. This year we deleted them，2026，[工程博客](https://together.ai/blog/road-to-together-compiler)
+10. 华为 `Flex:ai` 发布报道，2025 年 11 月，[报道页面](https://m.nbd.com.cn/articles/2025-11-21/4153125.html)
+11. DOPS，Beyond Prefill-Decode Disaggregation，arXiv 2607.25498，[论文页面](https://arxiv.org/abs/2607.25498)
+12. Yang 等，Beluga，A CXL-Based Memory Architecture for Scalable and Efficient LLM KVCache Management，SIGMOD 2026，[论文页面](https://arxiv.org/abs/2511.20172)
+13. Liu 与 Yu，CXL-SpecKV，A Disaggregated FPGA Speculative KV-Cache for Datacenter LLM Serving，FPGA 2026，[论文页面](https://arxiv.org/abs/2512.11920)
+14. Choi 等，NELSSA，A GPU-PNM Heterogeneous System for Mixed-Length LLM Serving，MICRO 2026，[论文页面](https://arxiv.org/abs/2607.26633)
+15. Hyun 等，StrataFlux，Memory-Hierarchy-Native Low-Bit LLM Inference，arXiv 2611.08363，[论文页面](https://arxiv.org/abs/2611.08363)
+16. Li 等，FengHuang，Next-Generation Memory Orchestration for AI Inferencing，arXiv 2511.10753，[论文页面](https://arxiv.org/abs/2511.10753)
+17. SGLang Team，Unified Memory in SGLang，2026 年 10 月，[博客](https://sglang.io/blog/unified-memory)
+18. Cunningham，Privacy-Aware Split Inference with Speculative Decoding for Large Language Models over Wide-Area Networks，arXiv 2602.16760，[论文页面](https://arxiv.org/abs/2602.16760)
+19. Bajpai 等，SPADE，Speculative Decoding for Precise and Low-Cost Distributed Edge-Cloud Inference，arXiv 2608.13076，[论文页面](https://arxiv.org/abs/2608.13076)
+20. Zhang 等，PicoSpec，A Pipelined Collaborative Speculative Decoding Framework for Efficient Edge-Cloud LLM Inference，arXiv 2603.19133，[论文页面](https://arxiv.org/abs/2603.19133)
+21. Venkatesha 等，Fast and Cost-effective Speculative Edge-Cloud Decoding with Early Exits，arXiv 2505.21594，[论文页面](https://arxiv.org/abs/2505.21594)
+22. 中兴通讯，面向分布式推理的大模型键值缓存分发网络，ZTE Communications 2026 年第 3 期，[文章页面](https://zte.com.cn/content/zte-site/www-zte-com-cn/china/about/magazine/zte-communications/2026/cn202603/specialtopic/cn202603009.html)
+23. 华为，物理智能云边端协同架构研究报告，2026，[报告 PDF](https://www-file.huawei.com/dam/asset/view/physical-ai-cloud-edge-device-collaboration-architecture.pdf)
+24. Meta Llama 3 70B config，[模型配置](https://huggingface.co/NousResearch/Meta-Llama-3-70B/blob/main/config.json)
+25. NVIDIA，Grace Hopper Superchip，[产品页面](https://www.nvidia.com/en-us/data-center/grace-hopper-superchip/)

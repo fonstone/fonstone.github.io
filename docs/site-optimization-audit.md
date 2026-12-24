@@ -777,3 +777,55 @@ CDP 实测 3 个含表格页面（18 / 9 / 2 张表，覆盖知识文章与课�
 改前宽度在同一视口下把轨道临时还原成 224px 目录栏实测得到。交互链路全部通过：快速掠过不展开 → 停驻 120ms 展开 → 点击固定后鼠标移回正文仍展开 → Esc 收起 → 点击目录项跳转且收起；浅色深色一致，页面 `scrollWidth` 始终等于视口宽度。
 
 **取舍**：展开是临时浮层，会短暂盖住正文右侧约 224px（鼠标移开即收起）；换成抽屉式挤压虽然不遮挡，但会让正文宽度在 hover 时跳动、文字重排，与「不拥挤」的目标相悖，因此选浮层。极宽屏幕也不额外加宽 `max-w-7xl`，避免与全站导航错位。4 个页面 HTTP 200。临时测试脚本未留在产物里。
+
+
+## 二十二、写作方法升级与双轨阅读契约（2026-12-24）
+
+### 诉求与差距盘点
+
+按「开头吸引、双轨结构、渐进式揭示、代码与实证、跨层与互链」五个方向盘点了 `content/` 下 76 篇文章及现有写作规范。代表文章实测如下。
+
+| 文章 | 汉字数 | 逻辑图 / 图片 | 每图字数 | 最长代码块 | H2 数 |
+|---|---|---|---|---|---|
+| recsys-memory-scheduling-kv-cache-compression | 7717 | 1 / 0 | 7717 | 96 行 | 8 |
+| cross-wan-inference-multi-agent-state | 7722 | 1 / 0 | 7722 | 42 行 | 9 |
+| ai-infra-four-decoupling-routes-2026 | 7354 | 1 / 0 | 7354 | 22 行 | 10 |
+| decoder-only-attention-ffn-residual | 7535 | 2 / 0 | 3768 | 39 行 | 10 |
+| mha-to-mla-kv-cache-evolution | 5923 | 2 / 3 | 1185 | 11 行 | 9 |
+| minimax-m4-technical-report-breakdown | 10490 | 2 / 12 | 749 | 38 行 | 11 |
+| xpu-preemptive-scheduling | 6240 | 4 / 8 | 520 | 0 行 | 12 |
+| tail-latency-jitter-attribution | 5234 | 3 / 4 | 748 | 3 行 | 9 |
+
+对照结论。近一个月新文的观点型标题、机制先于数据、代价与适用边界、手算复现已经有基础，但存在六个明确缺口。`description` 仍是「从一张……现场出发」的现象叙事且堆四个以上英文专名；开场缺反直觉冲突、量化锚点与阅读回报，末尾还预告章节结构；正文前没有 TL;DR 结论卡；新文图表密度退化到每 7000 多字一张，而早期跨层文章保持在每 500 到 750 字一张；正文代码块最长 96 行，手机端阅读体验差；站内正文互链只覆盖 76 篇中的 22 篇，前置概念经常被重复定义。规范内部也有一处矛盾，`AGENTS.md` 与 `article-template.md` 要求「一句话论点后再给短大纲」，`evidence-discipline.md` 要求「不预告结构」。
+
+### 规范单点改造
+
+每条规则只在一处维护，其余文件引用，保持 `AGENTS.md` 裁决地位。
+
+- `AGENTS.md` 新增「阅读契约」总表与双轨排版约束，补齐硬约束、P0 到 P6 门禁与交付门禁；统一开场三段式并消除「预告结构」冲突；标题升级为带编号的观点型结论句或问题句、不超过 28 汉字。
+- `docs/article-template.md` 写详版，新增 `description` 与 `tldr` 规格、冲突—量化—承诺开场表、固定五步节拍（与三类骨架叠加，不替换）、「一句机制锚点 → 类比降维 → 精确定义 → 手算对照表」渐进揭示、`代价与适用边界` 专节、15 到 25 行代码加外链、Profiling 实录、跨层落点与站内回链；更新结构自检、一页纸骨架与第十节开头改写示例。
+- `docs/writing-guide.md`、`docs/explanation-patterns.md` 与 `tech-blog-writing` 技能的 `SKILL.md`、`references/evidence-discipline.md`、`references/review.md` 同步引用新契约；终审保留九维，阅读契约作为维度 7 与维度 9 下的清单，不新增维度；MAJOR 清单补入开场堆叠、纯名词标题、超长代码块、缺边界专节、长节无图与跨层回链缺失。
+- 冲突裁决，开场允许一组同口径、同来源的对照数字（最多三个数）作为结果锚点，正文其余段落仍守「数字一次只给一个」；「机制先于数据」约束的是机制参数占比，不禁止开场给结果对照；反直觉开场降级为冲突段的可选扩展；科普类用现象反差，不用翻案句。
+
+### 站点实现
+
+- `src/lib/knowledge/knowledge.ts` 增加 `tldr?: string[]` 的 frontmatter 解析，类型与 `KnowledgePost` 同步。
+- 新增 `src/components/reading/TldrCard.tsx`，在 `src/app/knowledge/[category]/[slug]/page.tsx` 标题后、正文前渲染灰色引用块，三条结论用 `<aside aria-label="核心结论">` 承载，不改 MDX 正文。
+- `src/app/globals.css` 新增 `--tldr-*`（底、边框、强调条、标题色、正文色）与 `--code-highlight-*` 变量组，浅深两套；新增 `.sf-tldr` 与 `.prose pre code [data-highlighted-line]` 样式，代码围栏写 ` ```python {10,17-20}` 即可高亮关键行，不破坏 Shiki 双主题 token 配色。
+- 图表密度目标按语料校准为用户建议区间的可执行版本，每 1000 到 1200 汉字一张，单节不超过 1600 字无图，硬线 1600 字；主线统一沿用 Mermaid 与 `--mm-*` 变量，不引入手绘位图破坏深浅主题。
+
+### 检查器升级
+
+`scripts/check_prose.py` 新增 `--strict-method` 开关。默认模式保持向后兼容，只输出硬禁令失败与向后兼容警告，76 篇历史稿件不会突然变红；新稿交付门禁跑 `--strict-method`，把 10 项阅读契约也判为失败，包括 `tldr` 三条及字数、摘要与开场三段式及专名堆叠、结构预告、观点型标题与 28 字上限、25 行代码块上限、图表密度与单节无图、代价与适用边界专节，另对关键行高亮、手算表与站内回链给警告。
+
+### 示范改造
+
+按「重写已有文章」分支对 `content/AI/recsys-memory-scheduling-kv-cache-compression.mdx` 做示范，P0 盘点四类资产，P4 逐项核对。改 `description` 为冲突—量化—承诺，补三条 `tldr`，重写开场为「指标涨而吞吐掉 + 31.25 毫秒下界 + 脚本回报」，补 7 张 Mermaid 图（1 → 8，每 1012 汉字一张），把 96 行脚本拆为正文 21 行可运行核心（高亮关键行）与 `scripts/recsys_memory_kv_calc.py` 完整脚本，输出节选到 9 行，补两处站内基础篇章回链，把收口标题改为「七、代价与适用边界，什么时候该停」。资产核对，15 条来源逐字一致，正文数字与完整脚本合并后无实质丢失，正文核心代码与完整脚本输出一致（`greedy=1000ms optimal=1254ms pages=['B', 'C']`）。
+
+### 验证
+
+`tsc --noEmit` 0；`check_prose.py --strict-method` 示范文章零失败零警告；本机构建通过（482 静态页，产物 476 HTML / 2047 文件 / 153.3 MB）；`verify-build.mjs` 通过（独立 title 473、重复 0，canonical 473，JSON-LD 339，站内链接 695 与静态资源 877 失效均为 0，sitemap 473 URL，RSS 40 条）。
+
+无头 Chrome + CDP 双主题实测，TL;DR 卡片浅色底 `rgb(241,245,249)` / 深色底 `rgb(19,30,49)`，条目文字浅色 `rgb(51,65,85)` / 深色 `oklch(0.968 0.007 247.896)`；关键行高亮浅色 `rgb(238,244,251)` 配蓝条 `rgb(59,130,246)`、深色 `rgb(27,44,71)` 配蓝条 `rgb(56,189,248)`；`scrollWidth 1409` 与 `innerWidth 1424` 一致，无横向溢出，Shiki token 配色未受影响。
+
+**取舍**。历史 76 篇不批量改写，按新稿强制、存量随修订迁移的策略推进；课程线继续走 `docs/course-guide.md` 与 `check_course.py`，不受文章阅读契约约束。

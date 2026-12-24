@@ -23,6 +23,15 @@
   --code-copy-bg: #ffffff;
   --code-copy-fg: #475569;
   --code-copy-border: #cbd5e1;
+  --code-highlight-bg: #eef4fb;
+  --code-highlight-bar: #3b82f6;
+
+  /* TL;DR 核心结论卡：正文前的灰色引用块，三条结论给移动端和架构师共用 */
+  --tldr-bg: #f1f5f9;
+  --tldr-border: #cbd5e1;
+  --tldr-bar: #64748b;
+  --tldr-title-fg: #334155;
+  --tldr-fg: #334155;
 
   /* 表格：与代码块同语言，浅色下线条必须能从白底上分辨出来 */
   --table-bg: #ffffff;
@@ -81,6 +90,14 @@
   --code-copy-bg: #1e293b;
   --code-copy-fg: #cbd5e1;
   --code-copy-border: #475569;
+  --code-highlight-bg: #1b2c47;
+  --code-highlight-bar: #38bdf8;
+
+  --tldr-bg: #131e31;
+  --tldr-border: #334155;
+  --tldr-bar: #64748b;
+  --tldr-title-fg: #cbd5e1;
+  --tldr-fg: #cbd5e1;
 
   --table-bg: #101c2f;
   --table-border: #3d5577;
@@ -195,6 +212,53 @@ body {
   color: var(--code-fg);
   font-family: var(--font-code);
   font-weight: 400;
+}
+
+/* 关键行高亮：代码围栏写 ```python {4,9-11}，插件输出 data-highlighted-line */
+.prose pre code [data-highlighted-line] {
+  background: var(--code-highlight-bg);
+  box-shadow: inset 3px 0 0 var(--code-highlight-bar);
+}
+
+/* TL;DR 核心结论卡 */
+.sf-tldr {
+  background: var(--tldr-bg);
+  border: 1px solid var(--tldr-border);
+  border-left: 3px solid var(--tldr-bar);
+  border-radius: 0.75rem;
+  padding: 1rem 1.2rem;
+}
+.sf-tldr-title {
+  color: var(--tldr-title-fg);
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  margin-bottom: 0.55rem;
+}
+.sf-tldr-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+.sf-tldr-list li {
+  position: relative;
+  padding-left: 0.95rem;
+  color: var(--tldr-fg);
+  font-size: 0.92rem;
+  line-height: 1.65;
+}
+.sf-tldr-list li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.66em;
+  width: 0.35rem;
+  height: 0.35rem;
+  border-radius: 9999px;
+  background: var(--tldr-bar);
 }
 
 /* rehype-pretty-code 双主题只输出 --shiki-light / --shiki-dark 变量，必须显式消费 */

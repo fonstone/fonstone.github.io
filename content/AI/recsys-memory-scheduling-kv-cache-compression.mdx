@@ -1,21 +1,43 @@
 ---
 title: "生成式推荐的内存调度与 KV Cache 压缩，显存、带宽和长尾精度怎么权衡"
-description: "从一张 GPU 上三类数据争显存的现场出发，用初学者能跟上的顺序讲清 PCIe 搬运、分页调度、KV Cache 长尾失真和分布感知压缩，并给出一套能跑通的验证脚本与实践步骤。"
+description: "序列拉长后模型指标涨了，线上吞吐却先掉下来。1GB 状态过一次 PCIe 4.0 至少 31.25 毫秒，换页一频繁，长尾请求就被拖垮。本文拆解显存、搬运与精度的取舍，文末附可运行的 Python 估算脚本。"
 date: "2026-12-24"
 tags: ["AI", "推荐系统", "生成式推荐", "KV Cache", "量化压缩", "内存调度", "PCIe", "PagedAttention", "KIVI", "StreamingLLM", "长尾", "在线学习"]
+tldr:
+  - "内存调度决定搬得值不值，KV 压缩决定留得省不省，两者要按同一条延迟与精度边界评估。"
+  - "页表重映射只改 HBM 内部分配，跨设备迁移仍要过 PCIe，1GB 在 PCIe 4.0 上至少 31.25 毫秒。"
+  - "长尾保留高精度能守住指标，但长尾 token 超过三分之一时，显存节省就守不住一半。"
 ---
 
-推荐系统工程师把用户序列从 1024 拉到 8192，模型指标涨了，线上却先撞上显存墙。同一张 GPU 要装模型参数、优化器和长序列 KV Cache，它保存的是注意力层为历史输入算出的键值向量。显存装不下时只能减少同时处理的请求，吞吐跟着掉。最直接的办法是把一部分数据挪到主机内存，但 PCIe 4.0 x16 每个方向理论约 32GB/s，搬 1GB 至少 31.25 毫秒；高峰期预取、换页和梯度回传一起挤通道，最慢那批请求的延迟会把体验拖垮。
+推荐系统工程师把用户序列拉长，模型指标涨了，线上吞吐却先掉下来。同一张 GPU 上 1GB 状态从主机内存搬进显存，按 PCIe 4.0 x16 每方向约 32GB/s 的标称带宽算至少 31.25 毫秒，高峰期预取、换页和梯度回传一起挤通道，最慢那批请求就把延迟拖垮。读完能带走一套可运行的 Python 估算脚本，把显存、搬运和长尾精度的取舍算清。
 
-显存装不下只是表面，需要决定的是三件事，哪些数据留在 GPU、哪些数据可以搬、留下的数据用多少比特保存。**内存调度决定搬得值不值，KV Cache 压缩决定留得省不省，两者要在同一张延迟和精度账上一起算。** 下面先把三类数据摆上桌，再看分页和调度，然后拆开 KV Cache 为什么一压就坏，最后给出能跑的验证脚本和四步实践方法。
+显存装不下只是表面，需要决定的是三件事，哪些数据留在 GPU、哪些数据可以搬、留下的数据用多少比特保存。**内存调度决定搬得值不值，KV Cache 压缩决定留得省不省，两者要在同一条延迟与精度边界上一起算。**
 
 ## 一、一张 GPU 上住着三类数据，为什么最后堵在 PCIe
 
-生成式推荐把用户行为序列当成一句话，让模型预测下一个用户可能交互的物品或语义编号。序列里的每个位置叫一个 token，可以是一次点击、一件物品或一段行为特征。序列变长，模型能看到更多历史，但注意力层要为每个历史 token 保存一份 Key 和一份 Value，当前 token 用 Query 和所有 Key 算相关度，再按权重汇总 Value。把这些键值向量存下来，生成下一个 token 时就不用重算整段历史，这份缓存就是 KV Cache。
+生成式推荐把用户行为序列当成一句话，让模型预测下一个用户可能交互的物品或语义编号。序列里的每个位置叫一个 token，可以是一次点击、一件物品或一段行为特征。序列从 1024 拉到 8192，模型能看到更多历史，但注意力层要为每个历史 token 保存一份 Key 和一份 Value，当前 token 用 Query 和所有 Key 算相关度，再按权重汇总 Value。把这些键值向量存下来，生成下一个 token 时就不用重算整段历史，这份缓存就是 KV Cache，它的体积与解码读取代价在[从 MHA 到 MLA](/knowledge/ai/mha-to-mla-kv-cache-evolution)里按同一套配置手算过。
 
 为了跟上用户随时变化的兴趣，在线流式训练通常用参数服务器（Parameter Server，PS）保存全部稀疏查表特征，也就是 Embedding，它把离散的物品、用户或类目编号映射成向量。GPU 显存小，只缓存访问频繁的热门条目；每批训练再把需要的 Embedding 拉进 GPU，把梯度传回 PS。于是同一张 GPU 上同时住着三类数据，模型主干与优化器状态、稀疏 Embedding 的热缓存，以及长序列 KV Cache。
 
-这三类数据的增长方式并不一样。模型参数和优化器状态基本固定，Embedding 的热集随流量变化，KV Cache 随序列长度和并发数线性增长。FAE 观察到，热点 Embedding 的访问次数可达到其他条目的 10000 倍。Herald 在 NSDI 2024 的 DLRM 训练里用实时 Embedding 调度，把 worker 与 PS 之间的传输减少了 48% 到 89%，在 100Gbps 以太网上把端到端训练最高提速 2.11 倍和 1.61 倍。长序列这边，HSTU 在 8192 长度序列上比 FlashAttention2 实现的 Transformer 快 5.3 到 15.2 倍，线上 A/B 指标提升 12.4%。算力账好看，显存账却同时被这三类数据拉扯。
+这三类数据的增长方式并不一样。模型参数和优化器状态基本固定，Embedding 的热集随流量变化，KV Cache 随序列长度和并发数线性增长。三者在显存里的行为差别如下。
+
+<MermaidDiagram chart={`flowchart LR
+    subgraph FIXED["基本固定"]
+        W["模型主干与优化器状态"]
+    end
+    subgraph FLOW["随流量变化"]
+        E["Embedding 热缓存<br/>热点访问高度偏斜"]
+    end
+    subgraph LEN["随序列与并发线性增长"]
+        KV["长序列 KV Cache<br/>每个历史 token 一份 K 和 V"]
+    end
+    FIXED --> HBM["GPU HBM 容量上限"]
+    FLOW --> HBM
+    LEN --> HBM
+    HBM -->|"装不下"| PCIE["主机 DRAM / SSD<br/>经 PCIe 换入换出"]
+`} />
+
+图里只有 KV Cache 随序列长度线性膨胀，它和热点 Embedding 争的是同一块 HBM，溢出部分都得走 PCIe，后面所有的调度与压缩都落在这条通道上。FAE 观察到，热点 Embedding 的访问次数可达到其他条目的 10000 倍。Herald 在 NSDI 2024 的 DLRM 训练里用实时 Embedding 调度，把 worker 与 PS 之间的传输减少了 48% 到 89%，在 100Gbps 以太网上把端到端训练最高提速 2.11 倍和 1.61 倍。长序列这边，HSTU 在 8192 长度序列上比 FlashAttention2 实现的 Transformer 快 5.3 到 15.2 倍，线上 A/B 指标提升 12.4%。算力账好看，显存账却同时被这三类数据拉扯。
 
 GPU 自带的显存叫 HBM，容量小、带宽高；CPU 侧的主机内存叫 DRAM，容量大、离 GPU 远；二者之间的连接通道是 PCIe。PCIe 4.0 x16 每个方向理论峰值约 32GB/s，双向合计约 64GB/s；PCIe 5.0 x16 翻倍到每方向约 64GB/s、双向约 128GB/s。这是 PCI-SIG 的标称值，尚未扣编码、协议和排队开销，实测有效带宽更低。按标称值算，搬 1GB 单向至少 31.25 毫秒或 15.62 毫秒；PCIe 收发通道本身是全双工的，但两端内存控制器、DMA 引擎（直接内存访问，不经过 CPU 搬数据）、HBM 带宽和数据拷贝会互相争用，收发同时忙时尾延迟还会继续拉长。
 
@@ -67,6 +89,31 @@ GPU 自带的显存叫 HBM，容量小、带宽高；CPU 侧的主机内存叫 D
 
 这里要记住一个边界。页表重映射省掉的是 HBM 内部重新划配额时的拷贝，如果数据本来在主机 DRAM 或 SSD，要让它参与 GPU 计算，仍然必须走过 PCIe。页表只能改变数据在 HBM 里的位置，不能把远端数据变到显存。页大小也要权衡，页越小内部碎片越少、页表项越多，页越大页表越省、单页换入换出的粒度越粗；16KB 是设计选择，按访存模式和页表开销实测决定。
 
+分页、准入和流水线三处动作的数据流可以这样看。
+
+<MermaidDiagram chart={`flowchart LR
+    subgraph HOST["主机侧"]
+        BF["布隆过滤器<br/>窗口频次初筛"]
+        GN["梯度 L2 范数<br/>更新显著性"]
+        DRAM["DRAM / SSD<br/>未准入条目"]
+    end
+    subgraph HBM["GPU HBM"]
+        PT["统一页表<br/>逻辑块到物理页"]
+        POOL["统一分页池<br/>Embedding 页与 KV 页"]
+        STREAM["独立 CUDA 流<br/>计算 / 预取 / 回传"]
+    end
+    BF -->|"两次都通过"| PT
+    GN -->|"两次都通过"| PT
+    BF -->|"未通过"| DRAM
+    GN -->|"未通过"| DRAM
+    PT --> POOL
+    POOL --> STREAM
+    STREAM -->|"下一批预取"| PT
+    STREAM -->|"上一批回传"| DRAM
+`} />
+
+图里页表只负责 HBM 内部的映射，准入过滤决定哪些条目有资格进页表，两条 CUDA 流把预取、回传和当前批计算错开。图不画脏页写回和锁竞争，真实系统的 PCIe 利用率要按 P99 实测。
+
 分页池解决容量怎么切，准入过滤解决哪些数据值得占 HBM。PS 手里有全局访问频次，GPU 回传的梯度里有更新强度。一个可落地的做法是做双重准入，先用布隆过滤器判断某个 ID 在时间窗口内是否反复出现，再用梯度的 L2 范数判断这次更新是否足够显著，两个条件同时满足才允许进入 GPU，其余低频条目留在主机内存或 SSD 上异步聚合。布隆过滤器是一种概率集合结构，它说没有就一定没有，说有则可能误报；梯度 L2 范数可以理解成这一批梯度整体有多大。
 
 这个过滤器能减少脉冲式长尾 ID 引起的无效搬运，但阈值本身有新风险。误报会浪费一次搬运，梯度阈值太高会把偶尔出现、长期有价值的冷门物料一直挡在门外，阈值太低又拦不住高峰流量。工程上可以给被拒绝的 ID 留一个受控试用队列，用频率草图记录近似频次，按天重新评估，并把长尾物料的排序指标单独切片观察。FAE 和 Herald 说明利用访问偏斜做放置和调度确实能减少传输，但准入规则必须配合长尾指标验收。
@@ -100,6 +147,20 @@ subject to Σ x_i × S_i ≤ B_rx
 
 b_i = f_i × (T_pull + dirty_i × T_push) 是这页在窗口内的预期收益，B_rx 和 B_tx 是这一窗口允许占用的接收和发送字节预算，来自实时利用率和队列深度。候选少时可以用动态规划或穷举求精确解，候选多时先按收益密度排序做贪心，再用小规模局部交换修正。α、β 可以当成拥塞价格，用上一窗口的排队长度和利用率更新；每一页设置最小驻留时间和滞回阈值，连续多个窗口分数都高才换入，低于门槛才换出。**调度器要优化的是窗口内总延迟收益，不是当前分数最高的一页。**
 
+两种选择在 256MB 预算下的差别画出来更直观。
+
+<MermaidDiagram chart={`flowchart TB
+    START["窗口候选页<br/>A 200MB 收益 1000ms<br/>B 128MB 收益 627ms<br/>C 128MB 收益 627ms"]
+    START --> G["按单页收益密度贪心"]
+    START --> O["按窗口总收益求最优"]
+    G --> G1["先选 A，剩 56MB"]
+    G1 --> G2["总收益 1000ms"]
+    O --> O1["选 B 加 C，占 256MB"]
+    O1 --> O2["总收益 1254ms"]
+`} />
+
+图里密度最高的 A 反而挡住了收益更高的组合，原因是预算有不可分割的剩余；滞回阈值和最小驻留时间补的是另一个问题，防止页在阈值附近来回换。
+
 调度能把搬移控制在预算内，KV Cache 自身的体积还在。第二笔账要把每个位置存多少比特、保留哪些位置算清楚。
 
 ## 四、KV Cache 为什么一压就坏，先认清三种失真
@@ -108,7 +169,21 @@ b_i = f_i × (T_pull + dirty_i × T_push) 是这页在窗口内的预期收益�
 
 按不同维度分组，量化效果差别很大。按通道量化就是每个通道单独算 scale，按 token 量化就是每个位置单独算 scale。组越小，scale 越贴合局部数据，精度越好，但 scale 和偏移等元数据占的空间也越多；组越大，元数据越少，异常值影响的范围越广。KIVI 的结论是 Key 的分布存在明显通道级异常值，适合按通道量化；Value 的分布更平滑，按 token 量化效果更好。KVQuant 进一步指出，如果模型使用 RoPE 旋转位置编码，Key 最好在施加 RoPE 之前量化，并用非均匀数据类型和离群值单独存储来降低低比特误差。这些结论来自语言模型，能解释 KV 分布机制，不能直接当成推荐指标的证据。
 
-推荐场景的特殊困难来自身份和时间的分布。
+推荐场景的特殊困难来自身份和时间的分布。失真有三条来路，先看清各自断在哪一步。
+
+<MermaidDiagram chart={`flowchart LR
+    KV["推荐 KV Cache"] --> O["通道级离群值"]
+    KV --> T["时间结构"]
+    KV --> S["跨用户共享结构"]
+    O --> O1["统一 scale 被撑大<br/>长尾分量归零"]
+    T --> T1["按位置截断或平均<br/>近期意图与长期锚点混淆"]
+    S --> S1["逐用户各存一份<br/>可复用信息重复占用"]
+    O1 --> FIX1["按通道量化<br/>长尾高精度"]
+    T1 --> FIX2["保留 sink 与近期窗口<br/>锚点加类目折叠"]
+    S1 --> FIX3["全局 KV 池<br/>个性化低维 KV"]
+`} />
+
+图里三条失真分别对应数值刻度、时间位置和跨用户冗余，后文的分层压缩正是按这三条来配方法。量化位宽的一般取舍见[低比特量化](/knowledge/ai/llm-low-bit-quantization)，这里只讨论推荐分布带来的额外风险。
 
 第一种失真是离群值主导量化刻度。Key 的某个通道出现很大数值时，如果整段序列共用一个 scale，长尾物料那些本来只有零点零几的分量会在四舍五入后变成 0。注意力再也读不出它们的区别，这就是常说的长尾特征坍塌。头部物料样本多、更新频繁，长尾物料更新稀疏、信号本来弱，这个风险更值得警惕；它是否发生取决于具体模型和数据，需要用长尾切片指标验证。
 
@@ -120,7 +195,18 @@ b_i = f_i × (T_pull + dirty_i × T_push) 是这页在窗口内的预期收益�
 
 ## 五、分布感知压缩，把精度留给长尾，把位置留给时间
 
-分布感知压缩可以拆成三层，精度按物料热度分配，Key 和 Value 按各自分布选量化维度，历史长度按时间结构保留或折叠。三层可以分开验证，也可以叠加。
+分布感知压缩可以拆成三层，精度按物料热度分配，Key 和 Value 按各自分布选量化维度，历史长度按时间结构保留或折叠。三层可以分开验证，也可以叠加，组合关系如下。
+
+<MermaidDiagram chart={`flowchart TB
+    PS["PS 全局访问频次"] --> H["热度路由<br/>头部 INT4 / 长尾 FP16 或 INT8"]
+    H --> D["量化维度分离<br/>Key 按通道 / Value 按 token"]
+    D --> TIME["时间折叠<br/>sink + 近期窗口 + 锚点 + 类目摘要"]
+    TIME --> PACK["低比特打包<br/>分组 scale 与自定义内核"]
+    PACK --> STE["前向伪量化与 STE<br/>流式训练适应压缩分布"]
+    PACK --> CHECK["长尾与近期意图切片验收"]
+`} />
+
+图里前三层各自回答一个失真来源，打包与微调是落地关口。跳过打包只看伪量化结果，显存不会真的下降；跳过切片验收只看全量均值，长尾掉点会被盖住。
 
 ### 热度路由，先算清显存预算
 
@@ -163,126 +249,56 @@ NDCG@100 是推荐排序里衡量前 100 个结果排序质量的指标，平均
 
 ## 六、从零搭一套最小验证，按顺序跑通四步
 
-这套方法不需要一开始就改线上训练。先做四步，每一步都有明确输入、动作和输出。
+这套方法不需要一开始就改线上训练。先做四步，每一步都有明确输入、动作和输出，前一关不过就不进下一关。
+
+<MermaidDiagram chart={`flowchart LR
+    S1["一、量数据<br/>长尾占比 / 序列 P50 P99<br/>频次分布 / 收发字节"] --> S2["二、离线调度回放<br/>静态切分 LRU LFU<br/>贪心与窗口预算"]
+    S2 -->|"P99 与字节达标"| S3["三、离线压缩验证<br/>伪量化精度 → 真实打包显存"]
+    S3 -->|"全量与长尾切片过线"| S4["四、线上灰度<br/>保留旧路径按比例切换"]
+    S4 -->|"指标漂移"| BACK["回退长尾精度或折叠比例"]
+    BACK --> S3
+`} />
+
+图里每一步的出口都是可量化的验收项，灰度和离线验证共用同一批评估样本，避免把数据分布变化算成方法收益。
 
 第一步是把自己的数据量清楚。从在线日志和 PS 统计里取四组数，第一组是长尾 token 真实占比 t，第二组是请求序列长度的 P50 和 P99，第三组是 Embedding 与 KV 页的访问频次分布，第四组是每批训练拉取和回传的字节数。长尾 token 占比决定显存能压多少，序列长度和频次分布决定页缓存效果，字节数决定 PCIe 有没有成为瓶颈。没有这四个数，后面的参数只能靠猜。
 
 第二步做离线调度回放。用真实 trace 构造候选页，每页记录大小、预期命中次数、是否脏页和拉取回传延迟，依次跑静态切分、LRU、LFU、单页分数贪心和窗口预算背包调度，记录总延迟收益、迁移字节、PCIe 收发利用率与 P99 延迟。下面这段纯 Python 脚本先给出一个最小版本，把 PCIe 搬运下界、贪心和全局预算的差异、长尾显存比例以及通道离群值导致的量化归零算出来。它是玩具模拟，用来核对公式，不能替代真实 trace 回放。
 
-```python
+正文只留贪心与窗口最优对比的核心逻辑，高亮行是两种选择的分界。
+
+```python {10,17-20}
 from itertools import combinations
 
-
-def transfer_ms(size_gb: float, bandwidth_gbs: float) -> float:
-    return size_gb / bandwidth_gbs * 1000
-
-
-def schedule_demo() -> None:
-    # 页面字段: 名称, 大小 MB, 窗口内预期命中次数, 每次未命中拉取延迟 ms
-    pages = [
-        ("A", 200, 50, 20.0),
-        ("B", 128, 33, 19.0),
-        ("C", 128, 33, 19.0),
-    ]
-    budget_mb = 256
-    penalty = 1 + 0.6 + 0.2
-
-    def benefit(page):
-        return page[2] * page[3]
-
-    def score(page):
-        return benefit(page) / (page[1] * penalty)
-
-    used, greedy_gain = 0, 0.0
-    for page in sorted(pages, key=score, reverse=True):
-        if used + page[1] <= budget_mb:
-            used += page[1]
-            greedy_gain += benefit(page)
-
-    best_gain, best_names = 0.0, []
-    for r in range(len(pages) + 1):
-        for subset in combinations(pages, r):
-            if sum(p[1] for p in subset) <= budget_mb:
-                gain = sum(benefit(p) for p in subset)
-                if gain > best_gain:
-                    best_gain = gain
-                    best_names = [p[0] for p in subset]
-
-    print(f"greedy={greedy_gain:.0f}ms optimal={best_gain:.0f}ms pages={best_names}")
-    for p in pages:
-        print(f"{p[0]} size={p[1]}MB density={score(p):.2f}")
-
-
-def memory_table() -> None:
-    print("tail_share tail_fp16_save tail_int8_save fp16_overhead_vs_int4")
-    for tail in (0.02, 0.05, 0.10, 0.20, 0.30, 0.40):
-        ratio_fp16 = 0.25 * (1 - tail) + tail
-        ratio_int8 = 0.25 * (1 - tail) + 0.5 * tail
-        overhead = 1 + 3 * tail
-        print(
-            f"{tail:>9.0%} {1 - ratio_fp16:>14.1%} {1 - ratio_int8:>13.1%}"
-            f" {overhead:>20.2f}x"
-        )
-
-
-def quantize(x, mode, bits=4):
-    qmax = 2 ** (bits - 1) - 1
-    rows, cols = len(x), len(x[0])
-    out = [[0.0] * cols for _ in range(rows)]
-    if mode == "per_tensor":
-        scales = [[max(abs(v) for row in x for v in row) / qmax] * cols for _ in range(rows)]
-    elif mode == "per_channel":
-        col_scales = [max(abs(x[i][j]) for i in range(rows)) / qmax for j in range(cols)]
-        scales = [col_scales for _ in range(rows)]
-    else:
-        row_scales = [max(abs(v) for v in row) / qmax for row in x]
-        scales = [[row_scales[i]] * cols for i in range(rows)]
-    for i in range(rows):
-        for j in range(cols):
-            q = max(-qmax, min(qmax, round(x[i][j] / scales[i][j])))
-            out[i][j] = q * scales[i][j]
-    return out
-
-
-def quantization_demo() -> None:
-    tokens, channels = 8, 16
-    # 模拟 Key 的通道级离群值，通道 0 很大，其余通道是微弱信号
-    key = [
-        [2.0 if j == 0 else 0.08 + 0.002 * j + 0.001 * i for j in range(channels)]
-        for i in range(tokens)
-    ]
-    for mode in ("per_tensor", "per_channel", "per_token"):
-        rec = quantize(key, mode)
-        zeroed = sum(
-            1 for i in range(tokens) for j in range(1, channels) if rec[i][j] == 0.0
-        )
-        total = tokens * (channels - 1)
-        print(f"{mode:<11} non_outlier_zeroed={zeroed / total:.1%}")
-
-
-if __name__ == "__main__":
-    print(f"1GB PCIe4 x16 one-way: {transfer_ms(1.0, 32):.2f} ms")
-    print(f"1GB PCIe5 x16 one-way: {transfer_ms(1.0, 64):.2f} ms")
-    schedule_demo()
-    memory_table()
-    quantization_demo()
+pages = [("A", 200, 50, 20.0), ("B", 128, 33, 19.0), ("C", 128, 33, 19.0)]
+budget_mb, penalty = 256, 1 + 0.6 + 0.2
+def benefit(page):
+    return page[2] * page[3]
+def score(page):
+    return benefit(page) / (page[1] * penalty)
+used, greedy_gain = 0, 0.0
+for page in sorted(pages, key=score, reverse=True):
+    if used + page[1] <= budget_mb:
+        used += page[1]
+        greedy_gain += benefit(page)
+best_gain, best_names = 0.0, []
+for r in range(len(pages) + 1):
+    for subset in combinations(pages, r):
+        if sum(p[1] for p in subset) <= budget_mb:
+            gain = sum(benefit(p) for p in subset)
+            if gain > best_gain:
+                best_gain, best_names = gain, [p[0] for p in subset]
+print(f"greedy={greedy_gain:.0f}ms optimal={best_gain:.0f}ms pages={best_names}")
 ```
 
-运行后输出如下。
+完整脚本见 `scripts/recsys_memory_kv_calc.py`，包含 PCIe 下界、长尾显存比例和通道离群值量化三段演示，运行 `python scripts/recsys_memory_kv_calc.py` 即可复现。关键输出节选如下。
 
 ```text
 1GB PCIe4 x16 one-way: 31.25 ms
 1GB PCIe5 x16 one-way: 15.62 ms
 greedy=1000ms optimal=1254ms pages=['B', 'C']
 A size=200MB density=2.78
-B size=128MB density=2.72
-C size=128MB density=2.72
-tail_share tail_fp16_save tail_int8_save fp16_overhead_vs_int4
-       2%          73.5%         74.5%                 1.06x
-       5%          71.2%         73.8%                 1.15x
-      10%          67.5%         72.5%                 1.30x
       20%          60.0%         70.0%                 1.60x
-      30%          52.5%         67.5%                 1.90x
       40%          45.0%         65.0%                 2.20x
 per_tensor  non_outlier_zeroed=100.0%
 per_channel non_outlier_zeroed=0.0%
@@ -315,9 +331,22 @@ per_token   non_outlier_zeroed=100.0%
 | 调度器来回换页，P99 变差 | 单页分数在阈值附近抖动，缺少驻留时间 | 加窗口预算、滞回阈值和最小驻留时间 |
 | 平均 NDCG 达标但线上变差 | 折叠摘要破坏了时间结构，或冷启动物料没有足够频次 | 保留 sink 和近期窗口，按时间切片和长尾切片看指标 |
 
-## 七、什么时候有效，什么时候该停
+## 七、代价与适用边界，什么时候该停
 
 这套方法有三个前提。流量要有明显峰谷和访问偏斜，静态切分才会浪费；长序列要占显存大头，KV 压缩才有足够收益；长尾 token 占比不能太高，否则给长尾保留高精度会把显存目标吃回去。如果序列很短、访问分布均匀、PCIe 利用率长期不高，先别加分页和动态迁移的复杂度，把模型和 batch 调好可能更直接。
+
+三个前提决定该不该进这套复杂度，可以按下面的顺序自查。
+
+<MermaidDiagram chart={`flowchart TB
+    Q1["流量有峰谷与访问偏斜？"] -->|"否"| NO["先调模型与 batch<br/>不加分页和动态迁移"]
+    Q1 -->|"是"| Q2["长序列占显存大头？"]
+    Q2 -->|"否"| NO
+    Q2 -->|"是"| Q3["长尾 token 占比可控？"]
+    Q3 -->|"高于三分之一"| ALT["长尾降 INT8 或跨用户共享<br/>不继续压长尾比特"]
+    Q3 -->|"可控"| GO["按四步验证推进<br/>先离线再灰度"]
+`} />
+
+图里的「否」分支都是省复杂度的出口，动态迁移、页表维护和自定义内核本身要付运维与精度代价，前提不成立时这些代价换不回收益。
 
 压缩侧的取舍也要认。长尾 token 占比高时，把长尾从 FP16 降到 INT8，或者用 CollectiveKV 这类跨用户共享把可复用信息放进全局 KV 池，往往比继续压长尾比特更稳；类目折叠如果伤到近期意图或跨周期兴趣，就先保留 sink、近期窗口和锚点，暂时不做类目摘要；压缩感知微调如果让流式训练发散，就先只做离线伪量化验证，不打开在线 STE。CXL 是一种让 CPU 和加速器共享内存池的互连标准，这类技术普及后，主机内存和 GPU 之间的带宽与延迟会变化，调度公式里的拉取和回传延迟要用运行时实测值，不能把 PCIe 4.0 的 32GB/s 写成常数。
 

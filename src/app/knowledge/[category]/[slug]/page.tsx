@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import KnowledgeMdx from "@/components/knowledge/KnowledgeMdx";
 import TocRail from "@/components/reading/TocRail";
+import TldrCard from "@/components/reading/TldrCard";
 import PostBreadcrumb from "@/components/knowledge/PostBreadcrumb";
 import { ArticleFooterLinks } from "@/components/RelatedContent";
 import ArticleEnhancements from "@/components/reading/ArticleEnhancements";
@@ -79,7 +80,7 @@ export default async function KnowledgePostPage({
   const data = await getKnowledgePost({ ...resolvedParams, category });
   if (!data) notFound();
 
-  const { post, mdxSource } = data;
+  const { post, mdxSource, frontmatter } = data;
   const headings = extractHeadings(mdxSource);
   const catSlug = categoryToSlug(post.category);
   const pathname = `/knowledge/${catSlug}/${post.slug}`;
@@ -128,6 +129,8 @@ export default async function KnowledgePostPage({
             ))}
           </div>
         </header>
+
+        <TldrCard points={frontmatter.tldr ?? post.tldr} />
 
         <HandsOnCallout articleKey={`${catSlug}/${post.slug}`} />
 

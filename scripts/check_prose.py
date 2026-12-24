@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""检查中文成稿的硬禁令、句层通顺度与常见模型化形状。只报警，不自动改文。"""
+"""检查中文成稿的硬禁令、句层通顺度、阅读契约与常见模型化形状。只报警或判失败，不自动改文。"""
 
 from __future__ import annotations
 
@@ -241,9 +241,30 @@ SYMPTOM_WORDS = (
 )
 
 CONSEQUENCE_WORDS = (
-    "只能", "得等", "多花", "上不去", "被拖", "停住", "卡住", "问题",
-    "瓶颈", "代价", "装不下", "拆到", "怎么办",
+    "只能", "得等", "多花", "上不去", "被拖", "拖垮", "掉下来", "停住",
+    "卡住", "问题", "瓶颈", "代价", "装不下", "拆到", "怎么办",
 )
+
+# 阅读契约（冲突—量化—承诺 / TL;DR / 观点型标题 / 图表密度 / 代码体量）
+CONFLICT_PATTERNS = (
+    re.compile(r"[？?]"),
+    re.compile(r"却|但|反而|不升反降|明明|先是|指标涨了"),
+    re.compile(r"为什么|卡在哪|卡在|装不下|跑不动|掉下来|断崖|空转|抖动|失败"),
+)
+PROMISE_WORDS = (
+    "脚本", "表", "判断", "拆解", "带走", "能跑", "可运行",
+    "方法", "路径", "边界", "代价", "验证", "排查", "算清", "复算",
+)
+STRUCTURE_PREVIEW = ("下面先", "下面将", "先看", "本文先", "接下来先")
+NARRATIVE_DESCRIPTION = ("从一张", "用初学者能跟上的顺序", "讲清 PCIe", "现场出发")
+PREDICATE_MARKERS = (
+    "为什么", "怎么", "如何", "卡在", "补", "省", "花", "决定", "失效",
+    "该", "把", "让", "是", "有", "走", "压", "降", "升", "搬", "读",
+    "写", "算", "能", "要", "会", "不", "用", "值", "关", "落", "变",
+    "成", "哪", "谁", "何时", "边界", "代价", "适用", "转向", "拖",
+)
+PROPER_NOUN_PATTERN = re.compile(r"\b[A-Z][A-Za-z0-9+]{2,}\b")
+REFERENCE_HEADINGS = ("参考资料", "参考文献", "来源", "引用来源", "附录")
 
 ROAD_SIGN_PATTERNS = (
     re.compile(
@@ -625,6 +646,86 @@ def opening_hook(paragraphs: list[Paragraph]):
     return (first.position, missing) if missing else None
 
 
+def frontmatter_text(text: str) -> tuple[str, int]:
+    match = re.match(r"\A---\s*\n(.*?)\n---\s*(?:\n|\Z)", text, re.DOTALL)
+    return (match.group(1), match.end()) if match else ("", 0)
+
+
+def parse_frontmatter_field(fm: str, key: str) -> str:
+    match = re.search(rf"^{re.escape(key)}:\s*(.+)$", fm, re.MULTILINE)
+    if not match:
+        return ""
+    value = match.group(1).strip()
+    return value.strip('"\'') if value[0] in "\"'" and value[-1] == value[0] else value
+
+
+def parse_tldr(fm: str) -> list[str]:
+    match = re.search(r"^tldr:\s*\n((?:\s+-\s+.*\n?)+)", fm, re.MULTILINE)
+    if not match:
+        return []
+    return [
+        line.strip()[2:].strip().strip('"\'')
+        for line in match.group(1).splitlines()
+        if re.match(r"^\s+-\s+", line)
+    ]
+
+
+def has_conflict(value: str) -> bool:
+    return any(pattern.search(value) for pattern in CONFLICT_PATTERNS)
+
+
+def has_quant_anchor(value: str) -> bool:
+    return bool(re.search(r"\d", value))
+
+
+def has_promise(value: str) -> bool:
+    return any(word in value for word in PROMISE_WORDS)
+
+
+def proper_noun_stack(value: str) -> int:
+    return len(set(PROPER_NOUN_PATTERN.findall(value[:100])))
+
+
+def heading_lines(prose: str) -> list[str]:
+    return re.findall(r"^##\s+(.+?)\s*$", prose, re.MULTILINE)
+
+
+def code_block_lengths(text: str):
+    """返回 (语言, 行数, 起始行, 是否高亮关键行)。"""
+    results = []
+    for match in re.finditer(r"^```(\w*)([^\n]*)\n(.*?)^```", text, re.MULTILINE | re.DOTALL):
+        language, meta, body = match.group(1), match.group(2), match.group(3)
+        lines = [line for line in body.splitlines() if line.strip()]
+        results.append(
+            (language, len(lines), line_number(text, match.start()), bool(re.search(r"\{\d", meta)))
+        )
+    return results
+
+
+def visual_density(body: str) -> tuple[int, int, list[tuple[int, int, int]]]:
+    """返回 (图数, 全文汉字数, [(节起始行, 节汉字数, 节图数)])。"""
+    han = han_count(body)
+    visuals = len(re.findall(r"<MermaidDiagram\b", body)) + len(re.findall(r"!\[", body))
+    sections = []
+    starts = [match.start() for match in re.finditer(r"(?=^##\s+)", body, re.MULTILINE)]
+    for index, start in enumerate(starts):
+        end = starts[index + 1] if index + 1 < len(starts) else len(body)
+        part = body[start:end]
+        section_han = han_count(part)
+        section_visuals = len(re.findall(r"<MermaidDiagram\b", part)) + len(re.findall(r"!\[", part))
+        sections.append((body.count("\n", 0, start) + 1, section_han, section_visuals))
+    return visuals, han, sections
+
+
+def numeric_table_rows(body: str) -> int:
+    """统计带数字单元格的表格行数，用来粗筛手算对照表。"""
+    rows = 0
+    for line in body.splitlines():
+        if line.startswith("|") and line.endswith("|") and re.search(r"\d", line):
+            rows += 1
+    return rows
+
+
 def read_text(path: str) -> str:
     if path == "-":
         return sys.stdin.read()
@@ -634,7 +735,13 @@ def read_text(path: str) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description="检查中文成稿的硬禁令与模型化形状")
     parser.add_argument("path", help="Markdown 或文本文件路径。使用 - 从标准输入读取")
+    parser.add_argument(
+        "--strict-method",
+        action="store_true",
+        help="按阅读契约把 TL;DR、三段式、标题、代码体量、图表密度与边界专节判为失败",
+    )
     args = parser.parse_args()
+    strict = args.strict_method
 
     try:
         text = read_text(args.path)
@@ -970,6 +1077,112 @@ def main() -> int:
             f"八百字内出现 {len(fields)} 套借喻。{'、'.join(sorted(fields))}。"
             f"例词有 {samples}。"
         )
+
+    # 阅读契约：--strict-method 下作为新稿门禁，默认模式只报警，兼容历史稿件
+    def add_issue(level: str, message: str) -> None:
+        if level == "fail" or (level == "method" and strict):
+            failures.append(message)
+        else:
+            warnings.append(message)
+
+    fm, fm_end = frontmatter_text(text)
+    body = text[fm_end:]
+    tldr = parse_tldr(fm)
+    description = parse_frontmatter_field(fm, "description")
+
+    if not tldr:
+        add_issue("method", "缺 frontmatter tldr 核心结论卡，应写 3 条架构取舍与工程结论。")
+    else:
+        if len(tldr) != 3:
+            add_issue("method", f"tldr 共 {len(tldr)} 条，按契约应为 3 条（主判断、关键约束、适用边界）。")
+        for index, point in enumerate(tldr, 1):
+            if han_count(point) > 45:
+                add_issue("method", f"tldr 第 {index} 条超过 45 汉字（{han_count(point)} 字），压缩后再放。")
+            if "本文" in point or "下面" in point:
+                add_issue("method", f"tldr 第 {index} 条写成目录句，应写结论本身。")
+
+    if not description:
+        add_issue("method", "缺 frontmatter description 信息流摘要。")
+    else:
+        if han_count(description) > 120:
+            add_issue("method", f"description 超过 120 汉字（{han_count(description)} 字）。")
+        if any(phrase in description for phrase in NARRATIVE_DESCRIPTION):
+            add_issue("method", "description 仍是现象叙事，改成冲突—量化—承诺。")
+        missing_desc = []
+        if not has_conflict(description):
+            missing_desc.append("冲突")
+        if not has_quant_anchor(description):
+            missing_desc.append("量化锚点")
+        if not has_promise(description):
+            missing_desc.append("阅读回报")
+        if missing_desc:
+            add_issue("method", f"description 缺 {'、'.join(missing_desc)}。")
+        if proper_noun_stack(description) >= 3:
+            add_issue("method", "description 前 100 字堆了三个以上英文专名，容易劝退非细分读者。")
+
+    if paragraphs:
+        first = paragraphs[0].text[:180]
+        missing_open = []
+        if not has_conflict(first):
+            missing_open.append("冲突")
+        if not has_quant_anchor(first):
+            missing_open.append("量化锚点")
+        if not has_promise(first):
+            missing_open.append("阅读回报")
+        if missing_open:
+            add_issue("method", f"开场第一段缺 {'、'.join(missing_open)}。")
+        if any(phrase in first for phrase in STRUCTURE_PREVIEW):
+            add_issue("method", "开场预告章节结构，换成一句阅读回报。")
+        if proper_noun_stack(first) >= 3:
+            add_issue("method", "开场前 100 字堆了三个以上英文专名，先把矛盾讲出来。")
+
+    headings = heading_lines(prose)
+    for heading in headings:
+        clean = re.sub(r"^[一二三四五六七八九十]+、\s*", "", heading)
+        if any(clean.startswith(item) for item in REFERENCE_HEADINGS):
+            continue
+        if han_count(clean) > 28:
+            add_issue("method", f"标题超过 28 汉字（{han_count(clean)} 字），移动端换行过多，“{excerpt(heading, 40)}”。")
+        elif (
+            han_count(clean) <= 14
+            and "？" not in clean
+            and "?" not in clean
+            and not any(marker in clean for marker in PREDICATE_MARKERS)
+        ):
+            add_issue("method", f"标题疑似纯名词短语，应改成观点型，“{excerpt(heading, 40)}”。")
+
+    if headings and not any(
+        re.search(r"代价|边界|失效|什么时候|不适用|适用条件|何时", heading)
+        for heading in headings
+    ):
+        add_issue("method", "收口前缺「代价与适用边界」专节。")
+
+    for language, count, line, highlighted in code_block_lengths(text):
+        limit = 12 if language in ("text", "txt", "output", "console") else 25
+        if count > limit:
+            add_issue(
+                "method",
+                f"第 {line} 行代码块 {count} 行，超过 {limit} 行上限；正文留核心逻辑，完整脚本外链。",
+            )
+        elif count >= 15 and not highlighted:
+            add_issue("warn", f"第 {line} 行代码块 {count} 行，建议用 ```{language} {{行号}} 高亮关键行。")
+
+    visuals, body_han, sections = visual_density(body)
+    if visuals and body_han / max(1, visuals) > 1600:
+        add_issue(
+            "method",
+            f"图表密度偏低，每 {body_han // visuals} 汉字一张图，契约上限为 1200 字（硬线 1600 字）。",
+        )
+    elif visuals and body_han / max(1, visuals) > 1200:
+        add_issue("warn", f"图表密度偏低，每 {body_han // visuals} 汉字一张图，建议补到 1200 字以内一张。")
+    for line, section_han, section_visuals in sections:
+        if section_han > 1600 and section_visuals == 0:
+            add_issue("method", f"第 {line} 行起单节 {section_han} 汉字无图，补一张逻辑图或数据对比图。")
+
+    if numeric_table_rows(body) < 2:
+        add_issue("warn", "未见带数字的手算对照表，结构或容量对比建议固定同配置逐行手算。")
+    if body_han > 3000 and not re.search(r"\]\((?:/knowledge/|/projects/)", body):
+        add_issue("warn", "全文无站内前置概念回链，硬核前置可一句话带过并链接基础篇章或课程。")
 
     print(f"汉字数 {total_han}")
     print(

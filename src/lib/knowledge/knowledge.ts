@@ -8,6 +8,7 @@ export type KnowledgePostFrontmatter = {
   description?: string;
   date?: string;
   tags?: string[];
+  tldr?: string[];
   draft?: boolean;
 };
 
@@ -25,6 +26,7 @@ export type KnowledgePost = {
   description?: string;
   date?: string;
   tags: string[];
+  tldr: string[];
   draft: boolean;
   updatedAtMs: number;
 };
@@ -63,6 +65,14 @@ async function pathExists(filePath: string) {
   } catch {
     return false;
   }
+}
+
+function parseTldr(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((item): item is string => typeof item === "string")
+    .map((item) => item.trim())
+    .filter(Boolean);
 }
 
 function toSlug(fileName: string) {
@@ -140,6 +150,7 @@ export async function getKnowledgeCategories(): Promise<KnowledgeCategory[]> {
         typeof fm.description === "string" ? fm.description.trim() : undefined;
       const date = typeof fm.date === "string" ? fm.date : undefined;
       const tags = Array.isArray(fm.tags) ? fm.tags.filter(Boolean) : [];
+      const tldr = parseTldr(fm.tldr);
       const draft = Boolean(fm.draft);
 
       posts.push({
@@ -150,6 +161,7 @@ export async function getKnowledgeCategories(): Promise<KnowledgeCategory[]> {
         description,
         date,
         tags,
+        tldr,
         draft,
         updatedAtMs: stat.mtimeMs,
       });
@@ -251,6 +263,7 @@ export async function getKnowledgePost(params: {
     typeof fm.description === "string" ? fm.description.trim() : undefined;
   const date = typeof fm.date === "string" ? fm.date : undefined;
   const tags = Array.isArray(fm.tags) ? fm.tags.filter(Boolean) : [];
+  const tldr = parseTldr(fm.tldr);
   const draft = Boolean(fm.draft);
 
   if (draft) return null;
@@ -263,6 +276,7 @@ export async function getKnowledgePost(params: {
     description,
     date,
     tags,
+    tldr,
     draft,
     updatedAtMs: stat.mtimeMs,
   };
